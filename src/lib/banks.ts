@@ -35,7 +35,24 @@ export const GENERIC: BankProfile = {
     // "برداشت: ۲۵۰,۰۰۰"
     /(?:مبلغ|برداشت|واریز|خرید|پرداخت|انتقال|بدهکار|بستانکار)\D{0,12}?([\d,٬]{3,})/,
   ],
-  balance: [/(?:مانده|موجودی)\D{0,12}?([\d,٬]{3,})/],
+  balance: [
+    /(?:مانده|موجودی)\D{0,12}?([\d,٬]{3,})/,
+    // Mellal writes the balance as "م: 556,217,052" on its own line.
+    /(?:^|\n)[ \t]*م\s*:\s*([\d,٬]{3,})/,
+  ],
+};
+
+/**
+ * Bank Mellal / Paya messages have no direction verb — only a signed amount
+ * line ("-450,000,000") and the short "م:" balance label.
+ */
+const MELLAL: BankProfile = {
+  key: "mellal",
+  title: "ملل",
+  out: [],
+  in: [],
+  amount: [],
+  balance: [/(?:^|\n)[ \t]*م\s*:\s*([\d,٬]{3,})/],
 };
 
 const BLU: BankProfile = {
@@ -64,7 +81,7 @@ const POST: BankProfile = {
   balance: [],
 };
 
-export const BANKS: BankProfile[] = [BLU, POST];
+export const BANKS: BankProfile[] = [BLU, MELLAL, POST];
 
 /**
  * Everything the parser knows, bank wording first so a bank can shadow a generic
@@ -89,7 +106,8 @@ export function bankKeyOf(text: string): string {
     (profile) =>
       profile.out.some((word) => text.includes(word)) ||
       profile.in.some((word) => text.includes(word)) ||
-      profile.amount.some((pattern) => pattern.test(text)),
+      profile.amount.some((pattern) => pattern.test(text)) ||
+      profile.balance.some((pattern) => pattern.test(text)),
   );
   return bank?.key ?? "generic";
 }

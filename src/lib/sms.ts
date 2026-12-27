@@ -45,6 +45,10 @@ const OTP =
 const DATE = /(\d{4})[./-](\d{1,2})[./-](\d{1,2})/;
 /** Keshavarzi's stamp: `050609-12:44` — a two-digit Jalali year, then the clock. */
 const COMPACT_STAMP = /\b(\d{2})(\d{2})(\d{2})-(\d{1,2}):(\d{2})\b/;
+/** Slash-separated two-digit Jalali stamp: `05/10/05-14:51`. */
+const SLASH_STAMP = /\b(\d{2})\/(\d{1,2})\/(\d{1,2})-(\d{1,2}):(\d{2})\b/;
+/** A signed amount standing alone on its line (`-450,000,000`). */
+const SIGNED_LINE = /(?:^|\n)\s*([-+\u2212])([\d,\u066c]{3,})\s*(?:\n|$)/;
 const TIME = /(\d{1,2}):(\d{2})/;
 
 /** True when the message is an OTP/security-code message, never a transaction. */
@@ -102,6 +106,13 @@ function detectOccurredAt(text: string, fallback: number): { ts: number; exact: 
     if (!Number.isNaN(parsed.getTime())) return { ts: parsed.getTime(), exact: true };
   }
 
+  const slash = SLASH_STAMP.exec(text);
+  if (slash) {
+    const stamp = `14${slash[1]}/${slash[2]}/${slash[3]} ${slash[4]}:${slash[5]}`;
+    const parsed = parseJalali(stamp, "yyyy/M/d H:mm", new Date(fallback));
+    if (!Number.isNaN(parsed.getTime())) return { ts: parsed.getTime(), exact: true };
+  }
+
   const date = DATE.exec(text);
   if (!date) return { ts: fallback, exact: false };
   const day = `${date[1]}/${date[2]}/${date[3]}`;
@@ -131,7 +142,12 @@ export function parseSms(sms: RawSms): ParsedSms | null {
   const rawAmount = amountMatch?.[1] ? digits(amountMatch[1]) : null;
   if (rawAmount === null || rawAmount <= 0) return null;
 
-  const direction = detectDirection(text);
+  let direction = detectDirection(text);
+  if (direction === null) {
+    // Some banks only state direction through the sign of a standalone amount.
+    const signed = SIGNED_LINE.exec(text);
+    if (signed) direction = signed[1] === "+" ? "in" : "out";
+  }
   if (direction === null) return null;
 
   const unit = multiplier(amountMatch?.[2], text);

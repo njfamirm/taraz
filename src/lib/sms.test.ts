@@ -130,6 +130,61 @@ test("keshavarzi: unspaced labels and a compact stamp", () => {
   });
 });
 
+test("keshavarzi: another real message with a large amount", () => {
+  expect(
+    parseSms(sms("برداشت46,164,200\nمانده4,536,624\n051002-16:21\nکارت1148*\nbki. ir")),
+  ).toEqual({
+    amount: 46_164_200,
+    direction: "out",
+    balanceAfter: 4_536_624,
+    cardLast4: "1148",
+    occurredAt: new Date(2026, 11, 23, 16, 21).getTime(), // 1405/10/02
+    bankKey: "generic",
+    confidence: 0.9,
+  });
+});
+
+// ── Slash-stamp bank ───────────────────────────────────────────────────────
+// Real message: two-digit Jalali date with slashes, unspaced labels.
+
+test("slash-stamp bank: parses the two-digit date and balance", () => {
+  expect(parseSms(sms("حساب110140045\nبرداشت3,200,000\nمانده3,660,284\n05/10/05-14:51"))).toEqual({
+    amount: 3_200_000,
+    direction: "out",
+    balanceAfter: 3_660_284,
+    cardLast4: null,
+    occurredAt: new Date(2026, 11, 26, 14, 51).getTime(), // 1405/10/05
+    bankKey: "generic",
+    confidence: 0.9,
+  });
+});
+
+// ── Bank Mellal (Paya) ─────────────────────────────────────────────────────
+// Real message. No direction word — the signed amount line decides; balance is
+// labelled "م:".
+
+test("mellal: signed amount and short balance label", () => {
+  expect(
+    parseSms(sms("ملل\nپايا\n023610972000086462\n-450,000,000\nم: 556,217,052\n1405/10/06-10:35")),
+  ).toEqual({
+    amount: 450_000_000,
+    direction: "out",
+    balanceAfter: 556_217_052,
+    cardLast4: null,
+    occurredAt: new Date(2026, 11, 27, 10, 35).getTime(), // 1405/10/06
+    bankKey: "mellal",
+    confidence: 0.9,
+  });
+});
+
+test("mellal: a positive signed amount is a deposit", () => {
+  expect(
+    parseSms(
+      sms("ملل\nپايا\n023610972000086462\n+450,000,000\nم: 1,456,217,052\n1405/10/06-10:35"),
+    ),
+  ).toMatchObject({ amount: 450_000_000, direction: "in", bankKey: "mellal" });
+});
+
 // ── Post Bank ──────────────────────────────────────────────────────────────
 // Real message. The amount is signed, alone on its own line, and the card number
 // sits right where a labelled pattern would read it as the amount.
