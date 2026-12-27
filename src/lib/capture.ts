@@ -12,11 +12,10 @@ export async function drainCaptured(): Promise<string | null> {
   const { messages, openCaptureId } = await SmsReader.consumeCaptured();
   let openTransactionId: string | null = null;
 
-  // The queue is already in arrival order.
+  // The queue is already in arrival order. Messages that are not bank
+  // transactions (OTP, ads, unreadable) are dropped by ingestOne.
   for (const sms of messages) {
-    // The sender is already approved, so an unreadable message is our parser
-    // falling behind the bank — keep it instead of losing it.
-    const { transactionId } = await ingestOne(sms, { keepUnparsed: true });
+    const { transactionId } = await ingestOne(sms);
     if (sms.id === openCaptureId && transactionId) openTransactionId = transactionId;
   }
 

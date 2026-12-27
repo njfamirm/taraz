@@ -11,15 +11,11 @@ import {
   listTags,
 } from "../db/repo.ts";
 import type { PersonKind, ProjectKind } from "../db/types.ts";
+import { filterFuzzy, normalizeSearch } from "../lib/fuzzy.ts";
+import { pickColor } from "../lib/colors.ts";
 import { SmsImport } from "./SmsImport.tsx";
 import { UpdateCard } from "../components/UpdateCard.tsx";
 import { BackupCard } from "../components/BackupCard.tsx";
-
-const PALETTE = ["#4B6FE0", "#E0764B", "#4BB2E0", "#9B4BE0", "#E04B7A", "#4BE0A6"];
-
-function pickColor(seed: number): string {
-  return PALETTE[seed % PALETTE.length]!;
-}
 
 export function Settings() {
   const projects = useLiveQuery(listProjects, [], []);
@@ -99,9 +95,15 @@ function Group({
     event.preventDefault();
     const value = draft.trim();
     if (!value) return;
-    await onAdd(value);
+    const duplicate = items.some((item) => normalizeSearch(item.label) === normalizeSearch(value));
+    if (!duplicate) await onAdd(value);
     setDraft("");
   }
+
+  const visible = draft.trim()
+    ? filterFuzzy(items, draft, (item) => item.label).map((row) => row.item)
+    : items;
+  const exists = items.some((item) => normalizeSearch(item.label) === normalizeSearch(draft));
 
   return (
     <section className="p-4">
@@ -109,7 +111,7 @@ function Group({
       <p className="mb-2 text-xs text-[var(--color-ink-soft)]">{hint}</p>
 
       <ul className="mb-2 flex flex-wrap gap-2">
-        {items.map((item) => (
+        {visible.map((item) => (
           <li key={item.id}>
             <button
               type="button"
@@ -128,13 +130,15 @@ function Group({
         <input
           value={draft}
           onChange={(e) => setDraft(e.target.value)}
-          placeholder="افزودن…"
+          placeholder="جست‌وجو یا افزودن…"
           className="flex-1 rounded-lg border border-[var(--color-line)] bg-[var(--color-surface)] px-3 py-2 text-sm"
         />
         <button
           type="submit"
-          className="grid size-10 place-items-center rounded-lg bg-[var(--color-brand)] text-white"
+          disabled={!draft.trim() || exists}
+          className="grid size-10 place-items-center rounded-lg bg-[var(--color-brand)] text-white disabled:opacity-35"
           aria-label={`افزودن به ${title}`}
+          title={exists ? "از قبل وجود دارد" : "افزودن"}
         >
           <Plus size={18} />
         </button>

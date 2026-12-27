@@ -103,6 +103,14 @@ test("the sender never affects the parse", () => {
 test("ignores messages that are not about money moving", () => {
   expect(parseSms(sms("سلام، جلسه فردا ساعت 10:30 برگزار می‌شود."))).toBeNull();
   expect(parseSms(sms("رمز پویا: 12345678"))).toBeNull();
+  // A malformed bank notice is not a transaction either.
+  expect(parseSms(sms("بانک نمونه: برداشت از حساب شما"))).toBeNull();
+});
+
+test("never parses an OTP as a transaction even when it mentions money", () => {
+  expect(parseSms(sms("رمز پویا: 123456\nخرید مبلغ 120,000 تومان از حساب شما"))).toBeNull();
+  expect(parseSms(sms("کد تأیید تراکنش: 54321\nبرداشت 250,000 ریال"))).toBeNull();
+  expect(parseSms(sms("رمز یکبار مصرف: 9988\nپرداخت 500,000 ریال"))).toBeNull();
 });
 
 // ── Keshavarzi (bki) ───────────────────────────────────────────────────────

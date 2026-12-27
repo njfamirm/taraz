@@ -1,8 +1,11 @@
 import { useMemo, useState } from "react";
+import { X } from "lucide-react";
 import type { Person, Share, Split, SplitMode, Transaction } from "../db/types.ts";
 import { computeShares, validateSplit, type ShareInput } from "../lib/split.ts";
 import { formatToman, parseTomanInput } from "../lib/money.ts";
-import { setSplit } from "../db/repo.ts";
+import { createPerson, setSplit } from "../db/repo.ts";
+import { pickColor } from "../lib/colors.ts";
+import { FuzzyPicker, type PickerItem } from "./FuzzyPicker.tsx";
 
 const MODE_LABELS: Record<SplitMode, string> = {
   "full-claim": "کامل به عهده‌ی دیگری",
@@ -10,6 +13,8 @@ const MODE_LABELS: Record<SplitMode, string> = {
   percent: "درصدی",
   exact: "مبلغ دقیق",
 };
+
+const ME = "__me__";
 
 /** Editing state: which people take part, and their percent/exact value. */
 interface Row {
@@ -28,9 +33,14 @@ export function SplitEditor({
   people: Person[];
   onClose: () => void;
 }) {
-  const [mode, setMode] = useState<SplitMode>(split?.mode ?? "equal");
-  const [rows, setRows] = useState<Row[]>(() => initialRows(split, mode));
+  const [mode, setMode] = useState<SplitMode>(
+    split?.mode ?? (tx.direction === "in" ? "full-claim" : "equal"),
+  );
+  const [rows, setRows] = useState<Row[]>(() =>
+    initialRows(split, split?.mode ?? (tx.direction === "in" ? "full-claim" : "equal")),
+  );
   const [error, setError] = useState<string | null>(null);
+  const isIncoming = tx.direction === "in";
 
   const participants = useMemo<ShareInput[]>(
     () =>
@@ -52,11 +62,25 @@ export function SplitEditor({
     }
   }, [mode, tx.amount, participants]);
 
-  function toggle(personId: string | null) {
-    setRows((current) =>
-      current.some((row) => row.personId === personId)
+  function addParticipant(personId: string | null) {
+    setRows((current) => {
+      if (mode === "full-claim") {
+        return personId === null ? [] : [{ personId, value: "" }];
+      }
+      return current.some((row) => row.personId === personId)
         ? current.filter((row) => row.personId !== personId)
-        : [...current, { personId, value: "" }],
+        : [...current, { personId, value: "" }];
+    });
+  }
+
+  async function createAndAdd(title: string) {
+    const personId = await createPerson({
+      name: title,
+      color: pickColor(people.length),
+      kind: "person",
+    });
+    setRows((current) =>
+      mode === "full-claim" ? [{ personId, value: "" }] : [...current, { personId, value: "" }],
     );
   }
 
@@ -70,10 +94,17 @@ export function SplitEditor({
     onClose();
   }
 
-  const selectable: { id: string | null; name: string }[] = [
-    ...(mode === "full-claim" ? [] : [{ id: null, name: "خودم" }]),
-    ...people.map((p) => ({ id: p.id, name: p.name })),
+  const pickerItems: PickerItem[] = [
+    ...(mode === "full-claim" ? [] : [{ id: ME, title: "خودم", kind: "من" }]),
+    ...people.map((person) => ({
+      id: person.id,
+      title: person.name,
+      color: person.color,
+    })),
   ];
+
+  const nameOf = (personId: string | null) =>
+    personId === null ? "خودم" : (people.find((person) => person.id === personId)?.name ?? "؟");
 
   return (
     <div className="space-y-3 rounded-xl bg-neutral-50 p-3 dark:bg-neutral-800/60">
@@ -85,7 +116,9 @@ export function SplitEditor({
             onClick={() => {
               setMode(key);
               setRows((current) =>
-                key === "full-claim" ? current.filter((r) => r.personId !== null) : current,
+                key === "full-claim"
+                  ? current.filter((r) => r.personId !== null).slice(0, 1)
+                  : current,
               );
               setError(null);
             }}
@@ -100,41 +133,35 @@ export function SplitEditor({
         ))}
       </div>
 
-      {people.length === 0 && (
-        <p className="text-xs text-neutral-500">
-          هنوز شخصی تعریف نشده — از تنظیمات یک نفر اضافه کنید.
+      {isIncoming && (
+        <p className="text-xs text-[var(--color-positive)]">
+          واریز به هر شخص از طلب بازش کم می‌شود.
         </p>
       )}
 
       <ul className="space-y-1">
-        {selectable.map((person) => {
-          const row = rows.find((r) => r.personId === person.id);
-          const share = preview.find((s) => s.personId === person.id);
+        {rows.map((row) => {
+          const share = preview.find((item) => item.personId === row.personId);
           return (
-            <li key={person.id ?? "me"} className="flex items-center gap-2">
+            <li key={row.personId ?? "me"} className="flex items-center gap-2">
               <button
                 type="button"
-                onClick={() => toggle(person.id)}
-                className={`flex-1 rounded-lg px-3 py-2 text-right text-sm ${
-                  row
-                    ? "bg-[var(--color-brand)]/10 font-bold"
-                    : "bg-white text-neutral-500 dark:bg-neutral-900"
-                }`}
+                onClick={() => addParticipant(row.personId)}
+                className="flex flex-1 items-center justify-between rounded-lg bg-[var(--color-brand)]/10 px-3 py-2 text-right text-sm font-bold"
               >
-                {person.name}
-                {share && (
-                  <span className="float-left text-xs tabular-nums text-neutral-500">
-                    {formatToman(share.amount)}
-                  </span>
-                )}
+                <span>{nameOf(row.personId)}</span>
+                <span className="flex items-center gap-2 text-xs font-normal tabular-nums text-neutral-500">
+                  {share && formatToman(share.amount)}
+                  <X size={13} />
+                </span>
               </button>
-              {row && (mode === "percent" || mode === "exact") && (
+              {mode === "percent" || mode === "exact" ? (
                 <input
                   value={row.value}
                   onChange={(e) =>
                     setRows((current) =>
-                      current.map((r) =>
-                        r.personId === person.id ? { ...r, value: e.target.value } : r,
+                      current.map((item) =>
+                        item.personId === row.personId ? { ...item, value: e.target.value } : item,
                       ),
                     )
                   }
@@ -142,15 +169,31 @@ export function SplitEditor({
                   placeholder={mode === "percent" ? "٪" : "تومان"}
                   className="w-24 rounded-lg border border-neutral-300 px-2 py-2 text-sm tabular-nums dark:border-neutral-700 dark:bg-neutral-900"
                 />
-              )}
+              ) : null}
             </li>
           );
         })}
       </ul>
 
+      <FuzzyPicker
+        items={pickerItems}
+        selectedIds={rows.map((row) => row.personId ?? ME)}
+        onPick={(item) => addParticipant(item.id === ME ? null : item.id)}
+        onCreate={createAndAdd}
+        closeOnPick={false}
+        placeholder="جست‌وجو یا افزودن شخص…"
+        createLabel={(query) => `افزودن شخص «${query}»`}
+      />
+
       <p className="text-xs text-neutral-500">
-        مبلغ تراکنش: {formatToman(tx.amount, { unit: true })} · سهم شما:{" "}
-        {formatToman(preview.find((s) => s.personId === null)?.amount ?? 0, { unit: true })}
+        مبلغ تراکنش: {formatToman(tx.amount, { unit: true })}
+        {!isIncoming && (
+          <>
+            {" "}
+            · سهم شما:{" "}
+            {formatToman(preview.find((s) => s.personId === null)?.amount ?? 0, { unit: true })}
+          </>
+        )}
       </p>
 
       {error && <p className="text-xs text-red-500">{error}</p>}

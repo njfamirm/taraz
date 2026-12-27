@@ -70,15 +70,14 @@ test("totals are in Toman and exclude claims from real expense", () => {
   });
 });
 
-test("the period bounds the data", () => {
-  expect(report.quality.transactions).toBe(4); // "old" and "ignored" are out
-  expect(report.quality.pending).toBe(1);
-  expect(report.quality.unparsed).toBe(1);
+test("the period bounds the data and unreadable rows are not counted", () => {
+  expect(report.quality.transactions).toBe(3); // "old", "ignored" and "broken" are out
+  expect(report.quality.pending).toBe(0);
 });
 
 test("breakdowns count rows and sum the user's own share", () => {
   expect(report.byProject).toEqual([
-    { label: "بدون پروژه", expense: 100_000, count: 2 },
+    { label: "بدون پروژه", expense: 100_000, count: 1 },
     { label: "شرکت", expense: 0, count: 1 },
   ]);
   expect(report.byTag).toEqual([{ label: "خوراک", expense: 100_000, count: 1 }]);

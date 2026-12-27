@@ -28,6 +28,19 @@ export class TarazDB extends Dexie {
     // Category rules are gone too (see 4.4): SMS gets filed by hand, so there is
     // no rule set to keep, and the table goes with it.
     this.version(3).stores({ categoryRules: null });
+    // Unreadable SMS were once kept as zero-amount pending rows. They are not
+    // transactions and must not be counted, so clear the ones already stored.
+    this.version(4)
+      .stores({})
+      .upgrade(async (tx) => {
+        await tx
+          .table("transactions")
+          .filter(
+            (row: { source?: string; parseConfidence?: number }) =>
+              row.source === "sms" && row.parseConfidence === 0,
+          )
+          .delete();
+      });
   }
 }
 

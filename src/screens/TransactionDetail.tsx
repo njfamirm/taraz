@@ -3,17 +3,23 @@ import { ArrowRight, Trash2 } from "lucide-react";
 import { useLiveQuery } from "dexie-react-hooks";
 import type { Transaction } from "../db/types.ts";
 import {
+  createPerson,
+  createProject,
+  createTag,
   deleteTransaction,
   getSplit,
   listPeople,
   listProjects,
   listTags,
+  setSplit,
   updateTransaction,
 } from "../db/repo.ts";
 import { formatToman } from "../lib/money.ts";
 import { formatJalaliDate, formatJalaliTime } from "../lib/date.ts";
 import { realExpense } from "../lib/split.ts";
+import { pickColor } from "../lib/colors.ts";
 import { SplitEditor } from "../components/SplitEditor.tsx";
+import { FuzzyPicker } from "../components/FuzzyPicker.tsx";
 
 export function TransactionDetail({ tx, onClose }: { tx: Transaction; onClose: () => void }) {
   const projects = useLiveQuery(listProjects, [], []);
@@ -25,6 +31,7 @@ export function TransactionDetail({ tx, onClose }: { tx: Transaction; onClose: (
   const [note, setNote] = useState(tx.note ?? "");
 
   const mine = realExpense(tx, split);
+  const isIn = tx.direction === "in";
 
   function toggleTag(tagId: string) {
     const next = tx.tagIds.includes(tagId)
@@ -32,6 +39,52 @@ export function TransactionDetail({ tx, onClose }: { tx: Transaction; onClose: (
       : [...tx.tagIds, tagId];
     void updateTransaction(tx.id, { tagIds: next });
   }
+
+  async function addProject(title: string) {
+    const projectId = await createProject({
+      title,
+      color: pickColor(projects.length),
+      kind: "other",
+      defaultReimbursable: false,
+      archived: false,
+    });
+    await updateTransaction(tx.id, { projectId });
+  }
+
+  async function addTag(title: string) {
+    const tagId = await createTag({
+      title,
+      color: pickColor(tags.length),
+      archived: false,
+    });
+    await updateTransaction(tx.id, { tagIds: [...tx.tagIds, tagId] });
+  }
+
+  async function assignIncoming(personId: string) {
+    await setSplit(tx.id, {
+      mode: "full-claim",
+      shares: [{ personId, amount: tx.amount, settledAt: null, settlementNote: null }],
+    });
+  }
+
+  async function addPerson(title: string) {
+    const personId = await createPerson({
+      name: title,
+      color: pickColor(people.length),
+      kind: "person",
+    });
+    await assignIncoming(personId);
+  }
+
+  const assignedPeople =
+    isIn && split
+      ? split.shares
+          .filter((share) => share.personId !== null)
+          .map((share) => ({
+            share,
+            person: people.find((person) => person.id === share.personId),
+          }))
+      : [];
 
   return (
     <div className="flex h-full flex-col">
@@ -54,27 +107,33 @@ export function TransactionDetail({ tx, onClose }: { tx: Transaction; onClose: (
 
       <div className="flex-1 space-y-5 overflow-y-auto p-4">
         <div className="text-center">
-          <div
-            className={`text-3xl font-bold tabular-nums ${
-              tx.direction === "in" ? "text-emerald-600" : ""
-            }`}
-          >
-            {tx.direction === "in" ? "+" : "‑"}
+          <div className={`text-3xl font-bold tabular-nums ${isIn ? "text-emerald-600" : ""}`}>
+            {isIn ? "+" : "‑"}
             {formatToman(tx.amount, { unit: true })}
           </div>
           <div className="mt-1 text-sm text-neutral-500">
             {tx.counterparty ?? "بدون عنوان"} · {formatJalaliDate(tx.occurredAt)}{" "}
             {formatJalaliTime(tx.occurredAt)}
           </div>
-          {split && (
+          {split && !isIn && (
             <div className="mt-1 text-xs text-neutral-500">
               سهم واقعی شما: {formatToman(mine, { unit: true })}
+            </div>
+          )}
+          {isIn && assignedPeople.length > 0 && (
+            <div className="mt-1 text-xs font-bold text-[var(--color-positive)]">
+              {assignedPeople
+                .map(
+                  ({ share, person }) =>
+                    `از طلب ${person?.name ?? "؟"} ${formatToman(share.amount, { unit: true })} کم می‌شود`,
+                )
+                .join(" · ")}
             </div>
           )}
         </div>
 
         <Section title="پروژه">
-          <div className="flex flex-wrap gap-2">
+          <div className="mb-2 flex flex-wrap gap-2">
             {projects.map((project) => (
               <Chip
                 key={project.id}
@@ -90,10 +149,26 @@ export function TransactionDetail({ tx, onClose }: { tx: Transaction; onClose: (
               </Chip>
             ))}
           </div>
+          <FuzzyPicker
+            items={projects.map((project) => ({
+              id: project.id,
+              title: project.title,
+              color: project.color,
+            }))}
+            selectedIds={tx.projectId ? [tx.projectId] : []}
+            onPick={(item) =>
+              void updateTransaction(tx.id, {
+                projectId: tx.projectId === item.id ? null : item.id,
+              })
+            }
+            onCreate={addProject}
+            placeholder="جست‌وجو یا افزودن پروژه…"
+            createLabel={(query) => `افزودن پروژه «${query}»`}
+          />
         </Section>
 
         <Section title="برچسب‌ها">
-          <div className="flex flex-wrap gap-2">
+          <div className="mb-2 flex flex-wrap gap-2">
             {tags.map((tag) => (
               <Chip
                 key={tag.id}
@@ -105,9 +180,18 @@ export function TransactionDetail({ tx, onClose }: { tx: Transaction; onClose: (
               </Chip>
             ))}
           </div>
+          <FuzzyPicker
+            items={tags.map((tag) => ({ id: tag.id, title: tag.title, color: tag.color }))}
+            selectedIds={tx.tagIds}
+            onPick={(item) => toggleTag(item.id)}
+            onCreate={addTag}
+            closeOnPick={false}
+            placeholder="جست‌وجو یا افزودن برچسب…"
+            createLabel={(query) => `افزودن برچسب «${query}»`}
+          />
         </Section>
 
-        <Section title="تقسیم و طلب">
+        <Section title={isIn ? "اساین واریز به شخص" : "تقسیم و طلب"}>
           {editingSplit ? (
             <SplitEditor
               tx={tx}
@@ -137,6 +221,27 @@ export function TransactionDetail({ tx, onClose }: { tx: Transaction; onClose: (
                 ))}
               </ul>
             </button>
+          ) : isIn ? (
+            <div className="space-y-2">
+              <FuzzyPicker
+                items={people.map((person) => ({
+                  id: person.id,
+                  title: person.name,
+                  color: person.color,
+                }))}
+                onPick={(item) => void assignIncoming(item.id)}
+                onCreate={addPerson}
+                placeholder="این واریز از طرف کیست؟ جست‌وجو یا افزودن…"
+                createLabel={(query) => `افزودن شخص «${query}» و اساین واریز`}
+              />
+              <button
+                type="button"
+                onClick={() => setEditingSplit(true)}
+                className="w-full rounded-xl bg-neutral-50 py-3 text-sm dark:bg-neutral-800/60"
+              >
+                تقسیم بین چند نفر
+              </button>
+            </div>
           ) : (
             <button
               type="button"

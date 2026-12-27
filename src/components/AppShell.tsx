@@ -1,4 +1,4 @@
-import type { ComponentType, ReactNode } from "react";
+import type { ComponentType, ReactNode, Ref } from "react";
 import { BarChart3, HandCoins, Inbox, List, Settings } from "lucide-react";
 
 export type TabKey = "inbox" | "transactions" | "claims" | "summary" | "settings";
@@ -15,16 +15,20 @@ export function AppShell({
   active,
   onChange,
   pendingCount,
+  mainRef,
   children,
 }: {
   active: TabKey;
   onChange: (tab: TabKey) => void;
   pendingCount: number;
+  mainRef?: Ref<HTMLElement>;
   children: ReactNode;
 }) {
   return (
     <div className="mx-auto flex h-full max-w-md flex-col bg-[var(--color-canvas)]">
-      <main className="flex-1 overflow-y-auto">{children}</main>
+      <main ref={mainRef} className="flex-1 overflow-y-auto">
+        {children}
+      </main>
 
       <nav
         className="grid grid-cols-5 border-t border-[var(--color-line)] bg-[var(--color-surface)]"

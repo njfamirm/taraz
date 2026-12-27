@@ -33,11 +33,16 @@ and the user files it — project, tags, note, split — by hand. Guessing what 
 whether from the bank's wording or from a rule the user wrote months ago, is not something this
 app does.
 
+**Summary** is a monthly dashboard: month navigation, net/income/real-expense/open-claims cards, a
+daily expense/income bar chart, a six-month trend, project and tag breakdowns with bars, and a
+monthly report card. **Categorization** uses fast Persian-aware fuzzy search pickers for projects,
+tags and people, each with an inline «add» option — no detour through Settings. Assigning an
+incoming deposit to a person subtracts it from their open claim.
+
 **AI export** (Summary) copies one self-describing block — Markdown or compact JSON — for a Jalali
 month or a custom range. It declares its unit, its calendar, and what "real expense" means, and
 carries totals, breakdowns by project and tag, a daily series, open claims, the largest
-transactions and the counts of pending/unparsed rows. Raw SMS text, card tails and account ids are
-never in it.
+transactions and the pending count. Raw SMS text, card tails and account ids are never in it.
 
 **Backup** (Settings) writes the whole database — transactions, accounts, projects, tags, people,
 splits and settings — as one JSON file,
@@ -58,10 +63,11 @@ backup is a month old.
    only) and tapping it opens the app.
 5. On startup the app drains that queue: each message is normalized (Persian/Arabic digits → ASCII,
    character folding), parsed for amount, direction, balance, card tail, and a Jalali timestamp,
-   then stored as a `pending` transaction. A message the parser cannot read is still stored, with
-   its raw text and a "needs a look" flag, so nothing is lost while a bank's format is unsupported. The declared unit decides Rial vs Toman; all storage is
+   then stored as a `pending` transaction. Only messages that match a bank transaction pattern are
+   counted: OTP/security-code messages (`رمز پویا`, verification codes, …) and anything that fails
+   to parse are dropped even when the sender is an approved bank number. The declared unit decides Rial vs Toman; all storage is
    integer Rial. Messages are deduplicated by same sender + same body within 60 seconds, and raw
-   text is always retained so a better rule can re-parse it later.
+   text is always retained on accepted transactions so a better rule can re-parse it later.
 6. If the tap came from a notification, the app opens that transaction's detail sheet directly.
 7. While the app is in the foreground the background path stands down — the in-process receiver
    feeds the WebView live, so there is no duplicate notification.
@@ -135,7 +141,8 @@ distribution impractical.
 
 These constraints are non-negotiable and are enforced in code, not policy:
 
-- Only messages from senders you explicitly confirm are parsed or stored.
+- Only messages from senders you explicitly confirm **and** that parse as bank transactions are
+  stored; OTPs and unreadable messages are dropped.
 - No SMS content leaves the device by any automatic path.
 - The AI export contains aggregates and transaction summaries — never raw SMS text, card numbers,
   or account identifiers.

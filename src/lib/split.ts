@@ -6,7 +6,9 @@
  * app invented.
  */
 
-import type { Share, Split, SplitMode, Transaction } from "../db/types.ts";
+import type { Direction, Share, Split, SplitMode, Transaction } from "../db/types.ts";
+
+export type DirectionLookup = (transactionId: string) => Direction | undefined;
 
 function emptyShare(personId: string | null, amount: number): Share {
   return { personId, amount, settledAt: null, settlementNote: null };
@@ -104,22 +106,48 @@ export function validateSplit(
 
 /** The user's own cost: their share, or the whole amount when there is no split. */
 export function realExpense(tx: Transaction, split: Split | undefined): number {
+  if (tx.direction === "in") return 0;
   if (!split) return tx.amount;
   const mine = split.shares.find((s) => s.personId === null);
   return mine?.amount ?? 0;
 }
 
-/** Unsettled amount owed to the user by one person. */
-export function openClaims(splits: Split[], personId: string): number {
-  return splits
-    .flatMap((s) => s.shares)
-    .filter((s) => s.personId === personId && s.settledAt === null)
-    .reduce((sum, s) => sum + s.amount, 0);
+/**
+ * Unsettled balance owed to the user by one person. An outgoing transaction
+ * adds a claim; an incoming deposit assigned to that person (a share on an
+ * `in` transaction) is a repayment and subtracts from it. A negative result
+ * means the person has paid more than they owed.
+ */
+export function openClaims(
+  splits: Split[],
+  personId: string,
+  directionOf?: DirectionLookup,
+): number {
+  let total = 0;
+  for (const split of splits) {
+    const sign = directionOf?.(split.transactionId) === "in" ? -1 : 1;
+    for (const share of split.shares) {
+      if (share.personId === personId && share.settledAt === null) {
+        total += sign * share.amount;
+      }
+    }
+  }
+  return total;
 }
 
-export function totalOpenClaims(splits: Split[]): number {
-  return splits
-    .flatMap((s) => s.shares)
-    .filter((s) => s.personId !== null && s.settledAt === null)
-    .reduce((sum, s) => sum + s.amount, 0);
+/** Sum of positive open claims across all people (credits do not offset others). */
+export function totalOpenClaims(splits: Split[], directionOf?: DirectionLookup): number {
+  const byPerson = new Map<string, number>();
+  for (const split of splits) {
+    const sign = directionOf?.(split.transactionId) === "in" ? -1 : 1;
+    for (const share of split.shares) {
+      if (share.personId === null || share.settledAt !== null) continue;
+      byPerson.set(share.personId, (byPerson.get(share.personId) ?? 0) + sign * share.amount);
+    }
+  }
+  let total = 0;
+  for (const balance of byPerson.values()) {
+    if (balance > 0) total += balance;
+  }
+  return total;
 }

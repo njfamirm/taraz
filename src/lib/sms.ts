@@ -35,6 +35,13 @@ export interface ParsedSms {
 }
 
 const CARD = /(?:کارت|حساب)\D{0,10}?(\d{4})\b|\*(\d{4})\b|(\d{4})\*/;
+/**
+ * One-time-password and security-code messages are never transactions, even
+ * when the wording happens to mention a purchase or an amount. Bank senders
+ * send plenty of these, so the content — not the sender — has to rule them out.
+ */
+const OTP =
+  /رمز\s*(?:پویا|یک\s*بار\s*مصرف|یکبار\s*مصرف|دوم|عملیاتی|پویا\s*بانک)|کد\s*(?:تایید|تأیید|امنیتی|ورود|فعال\s*سازی|یک\s*بار\s*مصرف)|(?:^|\s)otp(?:\s|$)|dynamic\s*(?:password|code)/i;
 const DATE = /(\d{4})[./-](\d{1,2})[./-](\d{1,2})/;
 /** Keshavarzi's stamp: `050609-12:44` — a two-digit Jalali year, then the clock. */
 const COMPACT_STAMP = /\b(\d{2})(\d{2})(\d{2})-(\d{1,2}):(\d{2})\b/;
@@ -104,6 +111,10 @@ function detectOccurredAt(text: string, fallback: number): { ts: number; exact: 
 /** Returns null when the body does not look like a bank transaction at all. */
 export function parseSms(sms: RawSms): ParsedSms | null {
   const text = normalizeSmsText(sms.body);
+
+  // An OTP is never a transaction: reject it before any amount or direction
+  // pattern gets a chance to latch onto the security message.
+  if (OTP.test(text)) return null;
 
   // The balance is read first and cut out, so the amount patterns cannot latch
   // onto "موجودی: 115,272,713" when the bank states the amount without a label.

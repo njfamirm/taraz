@@ -1,5 +1,5 @@
 import { expect, test } from "vite-plus/test";
-import { computeShares, realExpense, openClaims, validateSplit } from "./split.ts";
+import { computeShares, realExpense, openClaims, totalOpenClaims, validateSplit } from "./split.ts";
 import type { Split, Transaction } from "../db/types.ts";
 
 const tx = (amount: number): Transaction => ({ id: "t", amount, direction: "out" }) as Transaction;
@@ -80,4 +80,51 @@ test("ignores settled shares", () => {
     },
   ];
   expect(openClaims(splits, "a")).toBe(50);
+});
+
+test("an incoming deposit assigned to a person reduces their claim", () => {
+  const splits: Split[] = [
+    {
+      id: "out",
+      transactionId: "t-out",
+      mode: "full-claim",
+      shares: [{ personId: "a", amount: 500, settledAt: null, settlementNote: null }],
+    },
+    {
+      id: "in",
+      transactionId: "t-in",
+      mode: "full-claim",
+      shares: [{ personId: "a", amount: 200, settledAt: null, settlementNote: null }],
+    },
+  ];
+  const direction = (id: string): "in" | "out" => (id === "t-in" ? "in" : "out");
+  expect(openClaims(splits, "a", direction)).toBe(300);
+  expect(openClaims(splits, "a")).toBe(700); // without direction, legacy assumption
+  expect(totalOpenClaims(splits, direction)).toBe(300);
+});
+
+test("totalOpenClaims ignores people in credit and does not offset others", () => {
+  const splits: Split[] = [
+    {
+      id: "a",
+      transactionId: "a",
+      mode: "full-claim",
+      shares: [{ personId: "a", amount: 100, settledAt: null, settlementNote: null }],
+    },
+    {
+      id: "b",
+      transactionId: "b",
+      mode: "full-claim",
+      shares: [{ personId: "b", amount: 300, settledAt: null, settlementNote: null }],
+    },
+    {
+      id: "c",
+      transactionId: "c",
+      mode: "full-claim",
+      shares: [{ personId: "a", amount: 250, settledAt: null, settlementNote: null }],
+    },
+  ];
+  const direction = (id: string): "in" | "out" => (id === "c" ? "in" : "out");
+  expect(openClaims(splits, "a", direction)).toBe(-150);
+  expect(totalOpenClaims(splits, direction)).toBe(300);
 });

@@ -2,9 +2,11 @@ import { useEffect, useState } from "react";
 import { CheckCircle2, ChevronLeft, EyeOff, Undo2 } from "lucide-react";
 import { useLiveQuery } from "dexie-react-hooks";
 import type { Transaction } from "../db/types.ts";
-import { listProjects, listTags, updateTransaction } from "../db/repo.ts";
+import { createTag, listProjects, listTags, updateTransaction } from "../db/repo.ts";
 import { formatToman } from "../lib/money.ts";
 import { formatJalaliTime, formatRelativeDay } from "../lib/date.ts";
+import { pickColor } from "../lib/colors.ts";
+import { FuzzyPicker } from "../components/FuzzyPicker.tsx";
 
 interface Undoable {
   id: string;
@@ -66,6 +68,22 @@ export function Inbox({
 
   const isIn = tx.direction === "in";
   const unreadable = tx.parseConfidence === 0 && tx.source === "sms";
+  const activeProjects = projects.filter((project) => !project.archived);
+  const activeTags = tags.filter((tag) => !tag.archived);
+  const quickItems = [
+    ...activeProjects.map((project) => ({
+      id: `p:${project.id}`,
+      title: project.title,
+      color: project.color,
+      kind: "پروژه",
+    })),
+    ...activeTags.map((tag) => ({
+      id: `t:${tag.id}`,
+      title: tag.title,
+      color: tag.color,
+      kind: "برچسب",
+    })),
+  ];
 
   return (
     <div className="flex h-full flex-col gap-3 p-3">
@@ -141,37 +159,55 @@ export function Inbox({
           </button>
         ) : (
           <>
+            <FuzzyPicker
+              items={quickItems}
+              onPick={(item) => {
+                if (item.id.startsWith("p:")) {
+                  void file({ projectId: item.id.slice(2), status: "categorized" }, item.title);
+                } else {
+                  void file({ tagIds: [item.id.slice(2)], status: "categorized" }, item.title);
+                }
+              }}
+              onCreate={async (title) => {
+                const tagId = await createTag({
+                  title,
+                  color: pickColor(tags.length),
+                  archived: false,
+                });
+                await file({ tagIds: [tagId], status: "categorized" }, title);
+              }}
+              placeholder="جست‌وجوی سریع پروژه یا برچسب…"
+              createLabel={(query) => `افزودن برچسب «${query}»`}
+              maxResults={6}
+            />
+
             <Rail title="پروژه">
-              {projects
-                .filter((project) => !project.archived)
-                .map((project) => (
-                  <button
-                    key={project.id}
-                    type="button"
-                    onClick={() =>
-                      file({ projectId: project.id, status: "categorized" }, project.title)
-                    }
-                    className="chip tap chip-brand"
-                  >
-                    {project.title}
-                  </button>
-                ))}
+              {activeProjects.map((project) => (
+                <button
+                  key={project.id}
+                  type="button"
+                  onClick={() =>
+                    file({ projectId: project.id, status: "categorized" }, project.title)
+                  }
+                  className="chip tap chip-brand"
+                >
+                  {project.title}
+                </button>
+              ))}
             </Rail>
 
             <Rail title="برچسب">
-              {tags
-                .filter((tag) => !tag.archived)
-                .map((tag) => (
-                  <button
-                    key={tag.id}
-                    type="button"
-                    onClick={() => file({ tagIds: [tag.id], status: "categorized" }, tag.title)}
-                    className="chip tap"
-                  >
-                    <span className="size-2 rounded-full" style={{ background: tag.color }} />
-                    {tag.title}
-                  </button>
-                ))}
+              {activeTags.map((tag) => (
+                <button
+                  key={tag.id}
+                  type="button"
+                  onClick={() => file({ tagIds: [tag.id], status: "categorized" }, tag.title)}
+                  className="chip tap"
+                >
+                  <span className="size-2 rounded-full" style={{ background: tag.color }} />
+                  {tag.title}
+                </button>
+              ))}
             </Rail>
           </>
         )}

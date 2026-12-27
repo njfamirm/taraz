@@ -11,7 +11,7 @@
 import { format as formatJalali } from "date-fns-jalali";
 import type { Person, Project, Split, Tag, Transaction } from "../db/types.ts";
 import { rialToToman } from "./money.ts";
-import { realExpense } from "./split.ts";
+import { openClaims as openClaimsFor, realExpense } from "./split.ts";
 
 export interface ReportInput {
   transactions: Transaction[];
@@ -39,7 +39,7 @@ export interface Report {
   daily: { date: string; income: number; expense: number }[];
   openClaims: { person: string; amount: number }[];
   largest: { date: string; amount: number; direction: "in" | "out"; label: string }[];
-  quality: { transactions: number; pending: number; unparsed: number };
+  quality: { transactions: number; pending: number };
 }
 
 const LARGEST_COUNT = 10;
@@ -56,7 +56,12 @@ function toman(rial: number): number {
 export function buildReport(input: ReportInput): Report {
   const { splits, projects, tags, people, from, to } = input;
   const inRange = input.transactions.filter(
-    (tx) => tx.occurredAt >= from && tx.occurredAt < to && tx.status !== "ignored",
+    (tx) =>
+      tx.occurredAt >= from &&
+      tx.occurredAt < to &&
+      tx.status !== "ignored" &&
+      // Legacy unreadable rows are not transactions and must never be counted.
+      !(tx.source === "sms" && tx.parseConfidence === 0),
   );
   const splitByTx = new Map(splits.map((split) => [split.transactionId, split]));
   const mine = (tx: Transaction) => realExpense(tx, splitByTx.get(tx.id));
@@ -106,16 +111,14 @@ export function buildReport(input: ReportInput): Report {
   }
 
   // Claims are a running balance, not a period figure: what is open is open
-  // regardless of when the transaction behind it happened.
+  // regardless of when the transaction behind it happened. Incoming deposits
+  // assigned to a person subtract from what they owe.
+  const directionByTx = new Map(input.transactions.map((tx) => [tx.id, tx.direction]));
+  const directionOf = (transactionId: string) => directionByTx.get(transactionId);
   const openClaims = people
     .map((person) => ({
       person: person.name,
-      amount: toman(
-        sum(
-          splits.flatMap((split) => split.shares),
-          (share) => (share.personId === person.id && share.settledAt === null ? share.amount : 0),
-        ),
-      ),
+      amount: toman(openClaimsFor(splits, person.id, directionOf)),
     }))
     .filter((row) => row.amount > 0)
     .sort((a, b) => b.amount - a.amount);
@@ -150,7 +153,6 @@ export function buildReport(input: ReportInput): Report {
     quality: {
       transactions: inRange.length,
       pending: inRange.filter((tx) => tx.status === "pending").length,
-      unparsed: inRange.filter((tx) => tx.parseConfidence === 0 && tx.source === "sms").length,
     },
   };
 }
@@ -234,7 +236,6 @@ export function renderMarkdown(report: Report): string {
   lines.push(
     `- ${report.quality.transactions} تراکنش در این بازه`,
     `- ${report.quality.pending} تراکنش هنوز دسته‌بندی نشده`,
-    `- ${report.quality.unparsed} پیامک که پارسر نتوانسته بخواند (مبلغشان صفر ثبت شده)`,
     "",
   );
 

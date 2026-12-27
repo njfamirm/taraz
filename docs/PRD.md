@@ -27,8 +27,9 @@ be pasted into an LLM chat** for analysis, budget-leak detection, and charting.
 2. **Offline and local.** No backend, no sync, no telemetry. The device is the source of truth.
 3. **Radically simple.** Personal tool for one user. No multi-tenancy, no auth, no roles, no
    permissions model, no i18n framework. Persian and RTL only.
-4. **The LLM is the analytics engine.** We do not build charts, forecasting, or ML. We build a
-   very good exporter and let a language model do the reasoning.
+4. **The LLM is the analytics engine for deep analysis.** The app keeps a compact monthly dashboard
+   (totals, a daily chart, a six-month trend, breakdowns and a monthly report) for at-a-glance
+   tracking, and a very good exporter for the reasoning. No forecasting, no ML.
 5. **The user categorizes, not the app.** No rule engine and no model decides what a payment was
    for. An SMS becomes a `pending` row; filing it is a deliberate human act.
 
@@ -171,6 +172,11 @@ This is the feature that makes Taraz different from a generic expense tracker.
 is assigned to the user's own share — never to a counterparty. A person should never be asked for
 a number the app invented.
 
+**Incoming deposits.** A deposit assigned to a person (a share on an `in` transaction) is a
+repayment: it subtracts from that person's open claim. The person's balance is the signed sum of
+unsettled shares on outgoing transactions minus unsettled shares on incoming transactions; a
+negative balance means the user has received more than was owed.
+
 **Settlement.** A share is closed by stamping `settledAt`. Settlement is per-share, not per-
 transaction: one friend can pay back while another has not. A "settle all with X" action closes
 every open share belonging to person X in one operation and records the total.
@@ -207,8 +213,10 @@ do not.
 4. When the app next starts — by the notification tap or any other way — it drains the queue,
    runs each message through the parser (4.2), and persists a `pending` transaction per
    message, deduplicated as usual.
-5. A message that fails to parse still lands as a `pending` transaction with `parseConfidence: 0`
-   and its raw text intact, so a later build that supports the bank can read it retroactively.
+5. A message that does not match a bank transaction pattern is dropped, never stored and never
+   counted. This includes OTP/security-code messages (`رمز پویا`, verification codes, …) even when
+   they mention a purchase or an amount — and even when the sender is an approved bank number:
+   approved sender is a permission decision, not proof that the message is a transaction.
 
 While the app is in the foreground the background path stands down: the in-process receiver hands
 messages straight to the WebView, so nothing is queued and no notification is posted.
@@ -261,8 +269,10 @@ no purpose inferred from the text. What a transaction was for is the user's to s
 **The balance is read and cut out before the amount is matched**, so an unlabelled amount cannot
 latch onto "موجودی: ۱۱۵,۲۷۲,۷۱۳".
 
-**Raw text is always retained**, so a message the parser could not read stays visible with
-`parseConfidence: 0` and can be re-read once a build supports its bank.
+**Raw text is always retained** on every transaction the parser accepts, so a parse is always
+reversible. Messages the parser rejects (OTP, ads, malformed bank notices) are not stored at all;
+an older database that still has legacy `parseConfidence: 0` rows drops them on upgrade and
+excludes them from reports and totals.
 
 ### 4.3 Capture notifications
 
@@ -299,7 +309,9 @@ as short as possible rather than to pretend it can be skipped.
 ### 4.4 Categorization
 
 Manual, always. A captured SMS lands in the inbox as `pending`; the user assigns project, tags,
-note and split by hand from the detail sheet.
+note and split by hand from the detail sheet. Project, tag and person pickers are fuzzy search
+over the current list with an inline "add «query»" option, so filing never requires a trip to
+Settings and creating a new label costs one Enter.
 
 There is no auto-categorization: no rule engine, no keyword matching, no learning loop. Rules were
 built and then removed — for one user with a short inbox, writing and maintaining a rule set is
@@ -312,13 +324,19 @@ need to automate it goes away.
 1. **Inbox (home).** The `pending` queue, newest first. This is the landing screen because
    clearing it is the daily job. Empty state is a win state, not a blank page.
 2. **Transactions.** Full ledger with filters (date range, account, project, tag, direction,
-   settled/unsettled) and search over counterparty and note.
-3. **Transaction detail.** Amount, parsed fields, raw SMS, category editing, split editor,
-   note. Shows which bank's wording it parsed as, and how confident the parse was.
-4. **Claims.** Grouped by person: open balance per person, the transactions behind it, and
-   settle actions (per share or "settle all").
-5. **Summary.** A deliberately thin month view: net in/out, real expense (claims excluded),
-   spending by project and by tag, open-claims total. Numbers only — **charts are the LLM's job**.
+   settled/unsettled) and search over counterparty and note. Opening a transaction and coming back
+   restores the list's scroll position.
+3. **Transaction detail.** Amount, parsed fields, raw SMS, category editing with fuzzy
+   search-and-add pickers, split editor, note. Incoming deposits can be assigned directly to a
+   person, reducing their open claim. Shows which bank's wording it parsed as, and how confident
+   the parse was.
+4. **Claims.** Grouped by person: open balance per person, the transactions behind it (including
+   received deposits as credits), and settle actions (per share or "settle all").
+5. **Summary.** Monthly dashboard with previous/next month navigation: net in/out, real expense
+   (claims excluded), open-claims total, a daily chart (expense/income toggle with selectable
+   days), a six-month expense trend, breakdowns by project and tag with bars, and a monthly
+   report card (transaction count, daily average, largest expenses, pending count). Deep analysis
+   and charts beyond this light overview remain the LLM export's job.
 6. **Settings.** Accounts, projects, tags, people, SMS senders, backup/restore.
 
 **UI conventions**
@@ -342,8 +360,8 @@ One button produces a compact, LLM-optimized text block and copies it to the cli
   meaning of "real expense" vs "claims", so the model does not have to guess.
 - The export contains: period header and unit declaration; income/expense/net totals; real expense
   with reimbursables excluded; breakdown by project; breakdown by tag; a daily series compact enough
-  to chart; open claims per person; the largest N transactions; and counts of `pending` and
-  `unparsed` items so the model knows how complete the data is.
+  to chart; open claims per person; the largest N transactions; and a count of `pending` items
+  so the model knows how complete the data is.
 - **No raw SMS text, no card numbers, no account identifiers.** Titles and notes the user wrote
   are kept, because they carry the analytical signal.
 - Target size: a normal month must fit comfortably in a chat message.
