@@ -1,6 +1,6 @@
 {
   "name": "taraz",
-  "version": "0.1.2",
+  "version": "0.1.3",
   "private": true,
   "description": "Offline-first personal finance tracker for Android that turns Iranian bank SMS into categorized transactions.",
   "type": "module",
