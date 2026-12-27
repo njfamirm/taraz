@@ -33,16 +33,29 @@ and the user files it — project, tags, note, split — by hand. Guessing what 
 whether from the bank's wording or from a rule the user wrote months ago, is not something this
 app does.
 
-**Summary** is a monthly dashboard: month navigation, net/income/real-expense/open-claims cards, a
-daily expense/income bar chart, a six-month trend, project and tag breakdowns with bars, and a
-monthly report card. **Categorization** uses fast Persian-aware fuzzy search pickers for projects,
-tags and people, each with an inline «add» option — no detour through Settings. Assigning an
-incoming deposit to a person subtracts it from their open claim.
+**Flows** separate money's nature from its category: every transaction has a `flow` — living
+expense, income, **giving** (khums, zakat, charity, sileh, gifts), **investment** (gold, currency,
+stocks), debt/settlement, transfer, or refund/adjustment. Only living expense and giving reduce
+net worth on the spending side; buying gold is an asset swap, not an expense. Incoming deposits
+assigned to a person reduce their claim and are marked debt/settlement, not income.
 
-**AI export** (Summary) copies one self-describing block — Markdown or compact JSON — for a Jalali
-month or a custom range. It declares its unit, its calendar, and what "real expense" means, and
-carries totals, breakdowns by project and tag, a daily series, open claims, the largest
-transactions and the pending count. Raw SMS text, card tails and account ids are never in it.
+**Summary** is a flow-aware dashboard with a monthly view and an all-months view: net-worth change,
+income, living expense, giving and investment cards, a nudge card comparing the month with the
+same days last month, daily expense/income chart, six-month trend, all-months bar/table view,
+project and tag breakdowns, monthly report, and a daily awareness strip in the Inbox that nudges
+recording when the day has no entries. Research notes: [`docs/research/nudges.md`](docs/research/nudges.md).
+
+**Categorization** uses fast Persian-aware fuzzy search pickers for projects, tags and people,
+each with an inline «add» option — no detour through Settings. Editing a transaction or manual
+entry lets you pick the flow directly.
+
+**AI export** (Summary) copies one self-describing block — Markdown or compact JSON
+(`taraz.report.v2`) — for this Jalali month, last month, all months, or a custom range. It declares
+its unit, calendar and flow definitions, and carries totals (including giving/investment/debt
+separately), by-flow breakdown, breakdowns by project and tag, daily series, open claims, the
+largest transactions and the pending count. Raw SMS text, card tails and account ids are never in
+it. Backups are `taraz.backup.v2`; importing a legacy v1 backup cleans invalid rows and migrates
+flows automatically.
 
 **Backup** (Settings) writes the whole database — transactions, accounts, projects, tags, people,
 splits and settings — as one JSON file,
@@ -142,7 +155,7 @@ distribution impractical.
 These constraints are non-negotiable and are enforced in code, not policy:
 
 - Only messages from senders you explicitly confirm **and** that parse as bank transactions are
-  stored; OTPs and unreadable messages are dropped.
+  stored; OTPs and unreadable messages are dropped (and legacy rows are cleaned on upgrade).
 - No SMS content leaves the device by any automatic path.
 - The AI export contains aggregates and transaction summaries — never raw SMS text, card numbers,
   or account identifiers.

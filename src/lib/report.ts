@@ -9,8 +9,9 @@
  */
 
 import { format as formatJalali } from "date-fns-jalali";
-import type { Person, Project, Split, Tag, Transaction } from "../db/types.ts";
+import type { Person, Project, Split, Tag, Transaction, TxFlow } from "../db/types.ts";
 import { rialToToman } from "./money.ts";
+import { FLOWS, FLOW_META } from "./flow.ts";
 import { openClaims as openClaimsFor, realExpense } from "./split.ts";
 
 export interface ReportInput {
@@ -30,15 +31,40 @@ export interface Breakdown {
   count: number;
 }
 
+export interface FlowBreakdown {
+  flow: TxFlow;
+  label: string;
+  /** Net outflow in Toman (out − in). */
+  amount: number;
+  count: number;
+}
+
 export interface Report {
   period: { fromJalali: string; toJalali: string };
-  totals: { income: number; expense: number; realExpense: number; net: number };
+  totals: {
+    income: number;
+    expense: number;
+    realExpense: number;
+    giving: number;
+    investment: number;
+    debt: number;
+    transfers: number;
+    adjustments: number;
+    net: number;
+  };
   byProject: Breakdown[];
   byTag: Breakdown[];
+  byFlow: FlowBreakdown[];
   /** One entry per day that had activity: [jalali date, income, expense]. */
   daily: { date: string; income: number; expense: number }[];
   openClaims: { person: string; amount: number }[];
-  largest: { date: string; amount: number; direction: "in" | "out"; label: string }[];
+  largest: {
+    date: string;
+    amount: number;
+    direction: "in" | "out";
+    flow: TxFlow;
+    label: string;
+  }[];
   quality: { transactions: number; pending: number };
 }
 
@@ -66,11 +92,38 @@ export function buildReport(input: ReportInput): Report {
   const splitByTx = new Map(splits.map((split) => [split.transactionId, split]));
   const mine = (tx: Transaction) => realExpense(tx, splitByTx.get(tx.id));
 
-  const income = inRange.filter((tx) => tx.direction === "in");
-  const outgoing = inRange.filter((tx) => tx.direction === "out");
-  const incomeTotal = sum(income, (tx) => tx.amount);
-  const expenseTotal = sum(outgoing, (tx) => tx.amount);
-  const realTotal = sum(outgoing, mine);
+  const expenseRows = inRange.filter((tx) => tx.flow === "expense");
+  const outgoing = expenseRows.filter((tx) => tx.direction === "out");
+  const incomingExpense = expenseRows.filter((tx) => tx.direction === "in");
+  const incomeTotal =
+    sum(
+      inRange.filter((tx) => tx.flow === "income" && tx.direction === "in"),
+      (tx) => tx.amount,
+    ) -
+    sum(
+      inRange.filter((tx) => tx.flow === "income" && tx.direction === "out"),
+      (tx) => tx.amount,
+    );
+  const expenseTotal = sum(outgoing, (tx) => tx.amount) - sum(incomingExpense, (tx) => tx.amount);
+  const realTotal = sum(outgoing, mine) - sum(incomingExpense, (tx) => tx.amount);
+  const netOutflow = (flow: TxFlow) =>
+    sum(
+      inRange.filter((tx) => tx.flow === flow),
+      (tx) => (tx.direction === "in" ? -tx.amount : tx.amount),
+    );
+  const giving = netOutflow("giving");
+  const investment = netOutflow("investment");
+  const debt = netOutflow("debt");
+  const transfers = netOutflow("transfer");
+  const adjustments =
+    sum(
+      inRange.filter((tx) => tx.flow === "adjustment" && tx.direction === "in"),
+      (tx) => tx.amount,
+    ) -
+    sum(
+      inRange.filter((tx) => tx.flow === "adjustment" && tx.direction === "out"),
+      (tx) => tx.amount,
+    );
 
   const byProject = projects
     .map((project) =>
@@ -101,12 +154,24 @@ export function buildReport(input: ReportInput): Report {
     .filter((row) => row.count > 0)
     .sort((a, b) => b.expense - a.expense);
 
+  const byFlow: FlowBreakdown[] = FLOWS.map((flow) => {
+    const rows = inRange.filter((tx) => tx.flow === flow);
+    return {
+      flow,
+      label: FLOW_META[flow].label,
+      amount: toman(netOutflow(flow)),
+      count: rows.length,
+    };
+  }).filter((row) => row.count > 0);
+
   const days = new Map<string, { income: number; expense: number }>();
   for (const tx of inRange) {
     const key = jalali(tx.occurredAt);
     const day = days.get(key) ?? { income: 0, expense: 0 };
-    if (tx.direction === "in") day.income += toman(tx.amount);
-    else day.expense += toman(tx.amount);
+    if (tx.flow === "income" && tx.direction === "in") day.income += toman(tx.amount);
+    else if (tx.flow === "expense") {
+      day.expense += toman(tx.direction === "out" ? mine(tx) : -tx.amount);
+    }
     days.set(key, day);
   }
 
@@ -132,6 +197,7 @@ export function buildReport(input: ReportInput): Report {
       date: jalali(tx.occurredAt),
       amount: toman(tx.amount),
       direction: tx.direction,
+      flow: tx.flow,
       label: describe(tx, projectTitle, tagTitle),
     }));
 
@@ -141,10 +207,16 @@ export function buildReport(input: ReportInput): Report {
       income: toman(incomeTotal),
       expense: toman(expenseTotal),
       realExpense: toman(realTotal),
-      net: toman(incomeTotal - realTotal),
+      giving: toman(giving),
+      investment: toman(investment),
+      debt: toman(debt),
+      transfers: toman(transfers),
+      adjustments: toman(adjustments),
+      net: toman(incomeTotal - realTotal - giving + adjustments),
     },
     byProject,
     byTag,
+    byFlow,
     daily: [...days.entries()]
       .sort(([a], [b]) => a.localeCompare(b))
       .map(([date, day]) => ({ date, ...day })),
@@ -187,8 +259,8 @@ function describe(
 const PREAMBLE = [
   "همه‌ی مبالغ به **تومان** است.",
   "تاریخ‌ها **شمسی (جلالی)** هستند.",
-  '"هزینه‌ی واقعی" یعنی سهم خود کاربر: مبالغی که قرار است از دیگران پس گرفته شود (طلب‌ها) از آن کم شده است.',
-  '"خالص" = درآمد منهای هزینه‌ی واقعی.',
+  '"هزینه‌ی واقعی" یعنی هزینه‌ی زندگی پس از کم کردن طلب‌ها؛ خرید طلا/سرمایه‌گذاری، بخشش (خمس، صدقه، صله، هدیه)، بدهی/وام و انتقال بین حساب‌ها هزینه‌ی زندگی نیستند.',
+  '"بخشش" و "سرمایه‌گذاری" و "بدهی" جریان‌های جدا هستند؛ "خالص" = درآمد − هزینه‌ی واقعی − بخشش + عودت‌ها.',
 ];
 
 export function renderMarkdown(report: Report): string {
@@ -199,12 +271,23 @@ export function renderMarkdown(report: Report): string {
   lines.push("## جمع کل", "");
   lines.push("| عنوان | تومان |", "| --- | --- |");
   lines.push(`| درآمد | ${report.totals.income} |`);
-  lines.push(`| هزینه‌ی ناخالص | ${report.totals.expense} |`);
-  lines.push(`| هزینه‌ی واقعی | ${report.totals.realExpense} |`);
+  lines.push(`| هزینه‌ی زندگی (ناخالص) | ${report.totals.expense} |`);
+  lines.push(`| هزینه‌ی زندگی (واقعی) | ${report.totals.realExpense} |`);
+  lines.push(`| بخشش | ${report.totals.giving} |`);
+  lines.push(`| سرمایه‌گذاری | ${report.totals.investment} |`);
+  lines.push(`| بدهی و وام | ${report.totals.debt} |`);
+  lines.push(`| انتقال بین حساب‌ها | ${report.totals.transfers} |`);
+  lines.push(`| عودت/اصلاح | ${report.totals.adjustments} |`);
   lines.push(`| خالص | ${report.totals.net} |`, "");
 
   lines.push(...table("به تفکیک پروژه", report.byProject));
   lines.push(...table("به تفکیک برچسب", report.byTag));
+  if (report.byFlow.length > 0) {
+    lines.push("## به تفکیک ماهیت", "");
+    lines.push("| ماهیت | خروجی خالص (تومان) | تعداد |", "| --- | --- | --- |");
+    lines.push(...report.byFlow.map((row) => `| ${row.label} | ${row.amount} | ${row.count} |`));
+    lines.push("");
+  }
 
   if (report.daily.length > 0) {
     lines.push("## روزانه", "");
@@ -257,12 +340,15 @@ function table(title: string, rows: Breakdown[]): string[] {
 export function renderJson(report: Report): string {
   return JSON.stringify(
     {
-      schema: "taraz.report.v1",
+      schema: "taraz.report.v2",
       unit: "toman",
       calendar: "jalali",
       definitions: {
-        realExpense: "user's own share; reimbursable claims excluded",
-        net: "income - realExpense",
+        realExpense:
+          "living expense: user's own share, reimbursable claims excluded; excludes investment, giving, debt and transfers",
+        net: "income - realExpense - giving + adjustments",
+        giving: "khums, zakat, charity, sileh, gifts (net outflow)",
+        investment: "gold, currency, stocks, savings (asset transfer, not an expense)",
       },
       ...report,
     },

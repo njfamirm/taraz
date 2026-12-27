@@ -1,5 +1,6 @@
 import Dexie, { type EntityTable } from "dexie";
 import type { Account, Person, Project, Setting, Split, Tag, Transaction } from "./types.ts";
+import { migrateData } from "../lib/migrate.ts";
 
 export class TarazDB extends Dexie {
   transactions!: EntityTable<Transaction, "id">;
@@ -40,6 +41,21 @@ export class TarazDB extends Dexie {
               row.source === "sms" && row.parseConfidence === 0,
           )
           .delete();
+      });
+    // Flow ("what kind of money movement is this") arrived after the first
+    // backups. This upgrade also cleans OTP/unreadable rows and assigns flows
+    // to existing transactions, using the same routine as backup import.
+    this.version(5)
+      .stores({})
+      .upgrade(async (tx) => {
+        const transactions = await tx.table("transactions").toArray();
+        const tags = await tx.table("tags").toArray();
+        const splits = await tx.table("splits").toArray();
+        const migrated = migrateData({ transactions, tags, splits });
+        await tx.table("transactions").clear();
+        await tx.table("transactions").bulkPut(migrated.transactions);
+        await tx.table("splits").clear();
+        await tx.table("splits").bulkPut(migrated.splits);
       });
   }
 }

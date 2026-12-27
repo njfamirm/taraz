@@ -1,4 +1,5 @@
 import type { Account, Project, Tag, Transaction } from "../db/types.ts";
+import { FLOW_META, defaultFlowFor } from "./flow.ts";
 
 export interface Chip {
   key: string;
@@ -31,6 +32,10 @@ export function makeLabeler(refs: {
     for (const id of tx.tagIds) {
       const tag = tags.get(id);
       if (tag) chips.push({ key: `t${id}`, kind: "برچسب", title: tag.title, color: tag.color });
+    }
+    if (tx.flow !== defaultFlowFor(tx.direction)) {
+      const flow = FLOW_META[tx.flow];
+      chips.push({ key: "f", kind: "ماهیت", title: flow.label, color: flow.color });
     }
     return chips;
   };

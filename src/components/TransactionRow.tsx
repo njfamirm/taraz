@@ -16,6 +16,7 @@ export function TransactionRow({
   const isIn = tx.direction === "in";
   // Captured but unreadable: kept so the raw text is not lost (PRD 4.1).
   const unreadable = tx.parseConfidence === 0 && tx.source === "sms";
+  const title = tx.counterparty ?? tx.note ?? (unreadable ? "پیامک خوانده نشد" : "بدون عنوان");
   return (
     <button
       type="button"
@@ -23,9 +24,7 @@ export function TransactionRow({
       className="tap flex w-full items-center justify-between border-b border-[var(--color-line)] bg-[var(--color-surface)] px-4 py-3 text-right"
     >
       <div className="min-w-0">
-        <div className="truncate text-sm font-bold">
-          {tx.counterparty ?? (unreadable ? "پیامک خوانده نشد" : "بدون عنوان")}
-        </div>
+        <div className="truncate text-sm font-bold">{title}</div>
         <div className="text-xs text-[var(--color-ink-soft)]">
           {formatRelativeDay(tx.occurredAt)} · {formatJalaliTime(tx.occurredAt)}
           {tx.status === "pending" && " · در انتظار"}

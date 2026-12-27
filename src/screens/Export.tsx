@@ -9,7 +9,7 @@ import { copyText } from "../lib/clipboard.ts";
 import { toPersianDigits } from "../lib/money.ts";
 import { formatJalaliDate, formatJalaliMonth, toDateTimeLocal } from "../lib/date.ts";
 
-type PeriodKey = "this" | "last" | "custom";
+type PeriodKey = "this" | "last" | "all" | "custom";
 
 /** PRD 4.6: one button, a period, and a block of text you paste into a chat. */
 export function Export({ transactions }: { transactions: Transaction[] }) {
@@ -34,10 +34,16 @@ export function Export({ transactions }: { transactions: Transaction[] }) {
       const prev = addMonths(now, -1);
       return { from: startOfMonth(prev).getTime(), to: endOfMonth(prev).getTime() + 1 };
     }
+    if (period === "all") {
+      if (transactions.length === 0)
+        return { from: startOfMonth(now).getTime(), to: endOfMonth(now).getTime() + 1 };
+      const times = transactions.map((tx) => tx.occurredAt);
+      return { from: Math.min(...times), to: Math.max(...times) + 1 };
+    }
     const from = new Date(`${customFrom}T00:00`).getTime();
     const to = new Date(`${customTo}T00:00`).getTime() + 86_400_000;
     return { from: Number.isNaN(from) ? 0 : from, to: Number.isNaN(to) ? now : to };
-  }, [now, period, customFrom, customTo]);
+  }, [now, period, customFrom, customTo, transactions]);
 
   const report = useMemo(
     () => buildReport({ transactions, splits, projects, tags, people, ...range }),
@@ -56,19 +62,20 @@ export function Export({ transactions }: { transactions: Transaction[] }) {
     <section className="space-y-3">
       <h3 className="text-xs font-bold text-[var(--color-ink-soft)]">خروجی برای هوش مصنوعی</h3>
 
-      <div className="grid grid-cols-3 gap-1 rounded-lg bg-[var(--color-surface)] p-1">
+      <div className="grid grid-cols-4 gap-1 rounded-lg bg-[var(--color-surface)] p-1">
         {(
           [
             ["this", formatJalaliMonth(now)],
             ["last", "ماه قبل"],
-            ["custom", "بازه‌ی دلخواه"],
+            ["all", "همه"],
+            ["custom", "دلخواه"],
           ] as const
         ).map(([key, label]) => (
           <button
             key={key}
             type="button"
             onClick={() => setPeriod(key)}
-            className={`tap rounded-md py-2 text-xs ${
+            className={`tap rounded-md py-2 text-[11px] ${
               period === key ? "bg-[var(--color-brand)] font-bold text-white" : ""
             }`}
           >

@@ -3,7 +3,7 @@ import { X } from "lucide-react";
 import type { Person, Share, Split, SplitMode, Transaction } from "../db/types.ts";
 import { computeShares, validateSplit, type ShareInput } from "../lib/split.ts";
 import { formatToman, parseTomanInput } from "../lib/money.ts";
-import { createPerson, setSplit } from "../db/repo.ts";
+import { createPerson, setSplit, updateTransaction } from "../db/repo.ts";
 import { pickColor } from "../lib/colors.ts";
 import { FuzzyPicker, type PickerItem } from "./FuzzyPicker.tsx";
 
@@ -91,6 +91,7 @@ export function SplitEditor({
       return;
     }
     await setSplit(tx.id, { mode, shares: computeShares(mode, tx.amount, participants) });
+    if (isIncoming) await updateTransaction(tx.id, { flow: "debt" });
     onClose();
   }
 

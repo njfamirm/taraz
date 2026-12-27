@@ -1,11 +1,12 @@
-import { useEffect, useState } from "react";
-import { CheckCircle2, ChevronLeft, EyeOff, Undo2 } from "lucide-react";
+import { useEffect, useMemo, useState } from "react";
+import { CheckCircle2, ChevronLeft, EyeOff, Sparkles, Undo2 } from "lucide-react";
 import { useLiveQuery } from "dexie-react-hooks";
 import type { Transaction } from "../db/types.ts";
-import { createTag, listProjects, listTags, updateTransaction } from "../db/repo.ts";
-import { formatToman } from "../lib/money.ts";
+import { createTag, listProjects, listSplits, listTags, updateTransaction } from "../db/repo.ts";
+import { formatToman, toPersianDigits } from "../lib/money.ts";
 import { formatJalaliTime, formatRelativeDay } from "../lib/date.ts";
 import { pickColor } from "../lib/colors.ts";
+import { buildTodaySummary } from "../lib/monthly.ts";
 import { FuzzyPicker } from "../components/FuzzyPicker.tsx";
 
 interface Undoable {
@@ -21,14 +22,24 @@ interface Undoable {
  */
 export function Inbox({
   pending,
+  transactions,
   onOpen,
+  onAdd,
 }: {
   pending: Transaction[];
+  transactions: Transaction[];
   onOpen: (id: string) => void;
+  onAdd: () => void;
 }) {
   const projects = useLiveQuery(listProjects, [], []);
   const tags = useLiveQuery(listTags, [], []);
+  const splits = useLiveQuery(listSplits, [], []);
   const [undoable, setUndoable] = useState<Undoable | null>(null);
+  const [now] = useState(() => Date.now());
+  const today = useMemo(
+    () => buildTodaySummary({ transactions, splits, now }),
+    [transactions, splits, now],
+  );
 
   // The undo offer follows the last action, not the clock's start.
   useEffect(() => {
@@ -57,11 +68,14 @@ export function Inbox({
 
   if (!tx) {
     return (
-      <div className="flex h-full flex-col items-center justify-center gap-3 p-8 text-center">
-        <CheckCircle2 size={44} className="text-[var(--color-positive)]" />
-        <p className="text-lg font-bold">صندوق خالی است</p>
-        <p className="text-sm text-[var(--color-ink-soft)]">همه‌چیز دسته‌بندی شده.</p>
-        {undoable && <UndoButton label={undoable.label} onUndo={undo} />}
+      <div className="flex h-full flex-col gap-3 p-3">
+        <TodayStrip today={today} onAdd={onAdd} />
+        <div className="flex flex-1 flex-col items-center justify-center gap-3 p-8 text-center">
+          <CheckCircle2 size={44} className="text-[var(--color-positive)]" />
+          <p className="text-lg font-bold">صندوق خالی است</p>
+          <p className="text-sm text-[var(--color-ink-soft)]">همه‌چیز دسته‌بندی شده.</p>
+          {undoable && <UndoButton label={undoable.label} onUndo={undo} />}
+        </div>
       </div>
     );
   }
@@ -87,6 +101,7 @@ export function Inbox({
 
   return (
     <div className="flex h-full flex-col gap-3 p-3">
+      <TodayStrip today={today} onAdd={onAdd} />
       <div className="flex items-center justify-between px-1 text-xs text-[var(--color-ink-soft)]">
         <span className="num">{pending.length} تراکنش در انتظار</span>
         {undoable && <UndoButton label={undoable.label} onUndo={undo} />}
@@ -230,6 +245,61 @@ export function Inbox({
           <ChevronLeft size={16} /> جزئیات و دُنگ
         </button>
       </div>
+    </div>
+  );
+}
+
+function TodayStrip({
+  today,
+  onAdd,
+}: {
+  today: { expense: number; income: number; count: number };
+  onAdd: () => void;
+}) {
+  const quiet = today.count === 0;
+  return (
+    <div
+      role="status"
+      className={`flex items-center justify-between gap-2 rounded-2xl border px-3 py-2 text-xs ${
+        quiet
+          ? "border-[var(--color-attention)]/35 bg-[var(--color-attention)]/10"
+          : "border-[var(--color-line)] bg-[var(--color-surface)]"
+      }`}
+    >
+      <span className="flex min-w-0 items-center gap-1.5">
+        <Sparkles
+          size={14}
+          className={
+            quiet ? "shrink-0 text-[var(--color-attention)]" : "shrink-0 text-[var(--color-brand)]"
+          }
+        />
+        {quiet ? (
+          <span className="font-bold">امروز هنوز چیزی ثبت نشده — خرج کوچک را هم ثبت کن</span>
+        ) : (
+          <span className="truncate">
+            امروز{" "}
+            <b className="num">
+              {today.expense > 0
+                ? formatToman(today.expense, { unit: true })
+                : `${toPersianDigits(String(today.count))} تراکنش`}
+            </b>
+            {today.expense > 0 ? " خرج زندگی" : " ثبت شد"}
+          </span>
+        )}
+      </span>
+      {quiet ? (
+        <button
+          type="button"
+          onClick={onAdd}
+          className="tap shrink-0 rounded-full bg-[var(--color-surface)] px-3 py-1 text-xs font-bold text-[var(--color-brand)]"
+        >
+          ثبت
+        </button>
+      ) : (
+        <span className="num shrink-0 text-[var(--color-ink-faint)]">
+          {toPersianDigits(String(today.count))} ثبت
+        </span>
+      )}
     </div>
   );
 }

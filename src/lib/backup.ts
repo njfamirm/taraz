@@ -6,8 +6,10 @@
 
 import { db } from "../db/db.ts";
 import type { Account, Person, Project, Setting, Split, Tag, Transaction } from "../db/types.ts";
+import { migrateData } from "./migrate.ts";
 
-export const BACKUP_SCHEMA = "taraz.backup.v1";
+export const BACKUP_SCHEMA = "taraz.backup.v2";
+const LEGACY_SCHEMAS = ["taraz.backup.v1"];
 
 export interface Backup {
   schema: typeof BACKUP_SCHEMA;
@@ -62,13 +64,27 @@ export function parseBackup(text: string): Backup {
     throw new Error("فایل JSON معتبر نیست");
   }
   const backup = data as Partial<Backup>;
-  if (backup?.schema !== BACKUP_SCHEMA) throw new Error("این فایل پشتیبان تراز نیست");
+  const schema = backup?.schema;
+  if (schema !== BACKUP_SCHEMA && !LEGACY_SCHEMAS.includes(schema ?? "")) {
+    throw new Error("این فایل پشتیبان تراز نیست");
+  }
   for (const key of TABLES) {
     if (!Array.isArray(backup[key])) throw new Error(`بخش «${key}» در فایل نیست`);
   }
   // A backup written before rules were dropped carries tables that no longer
-  // exist; restoring must ignore them, not fail on them.
-  return backup as Backup;
+  // exist; restoring must ignore them, not fail on them. Legacy rows are also
+  // cleaned and given a flow here, so restoring v1 never imports invalid data.
+  const migrated = migrateData({
+    transactions: backup.transactions as Backup["transactions"],
+    tags: backup.tags!,
+    splits: backup.splits!,
+  });
+  return {
+    ...(backup as Backup),
+    schema: BACKUP_SCHEMA,
+    transactions: migrated.transactions,
+    splits: migrated.splits,
+  };
 }
 
 const TABLES = [

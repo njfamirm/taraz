@@ -67,25 +67,26 @@ Iranian Rial / Toman amounts, Persian and Arabic-Indic digits in incoming SMS.
 
 The central record. Created from an SMS, or entered manually.
 
-| Field                     | Type                                      | Notes                                                             |
-| ------------------------- | ----------------------------------------- | ----------------------------------------------------------------- |
-| `id`                      | string (uuid)                             |                                                                   |
-| `amount`                  | integer                                   | Stored in **Rial**, always positive. Sign comes from `direction`. |
-| `direction`               | `'in' \| 'out'`                           | Income vs expense                                                 |
-| `occurredAt`              | integer (epoch ms)                        | Transaction time as parsed from SMS, else receipt time            |
-| `balanceAfter`            | integer \| null                           | Account balance reported by the SMS, when present                 |
-| `accountId`               | string \| null                            | Which card/account (see 3.2)                                      |
-| `counterparty`            | string \| null                            | Merchant / person / destination — **entered by the user**         |
-| `rawText`                 | string \| null                            | Verbatim SMS body — never modified, used for re-parsing           |
-| `rawSender`               | string \| null                            | SMS originating address                                           |
-| `source`                  | `'sms' \| 'manual' \| 'import'`           |                                                                   |
-| `status`                  | `'pending' \| 'categorized' \| 'ignored'` | `pending` = needs review                                          |
-| `projectId`               | string \| null                            | See 3.3                                                           |
-| `tagIds`                  | string[]                                  | See 3.4                                                           |
-| `note`                    | string \| null                            | Free text                                                         |
-| `splitId`                 | string \| null                            | Link to a Split record (3.5)                                      |
-| `parseConfidence`         | number                                    | 0–1, from the bank profile that matched                           |
-| `createdAt` / `updatedAt` | integer                                   |                                                                   |
+| Field                     | Type                                                                                        | Notes                                                                                                                                                                           |
+| ------------------------- | ------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `id`                      | string (uuid)                                                                               |                                                                                                                                                                                 |
+| `amount`                  | integer                                                                                     | Stored in **Rial**, always positive. Sign comes from `direction`.                                                                                                               |
+| `direction`               | `'in' \| 'out'`                                                                             | Money entered or left the account                                                                                                                                               |
+| `flow`                    | `'expense' \| 'income' \| 'giving' \| 'investment' \| 'debt' \| 'transfer' \| 'adjustment'` | Accounting nature, separate from project/tags. Only `expense` and `giving` reduce net worth on the spending side; gold, loans and own transfers do not count as living expense. |
+| `occurredAt`              | integer (epoch ms)                                                                          | Transaction time as parsed from SMS, else receipt time                                                                                                                          |
+| `balanceAfter`            | integer \| null                                                                             | Account balance reported by the SMS, when present                                                                                                                               |
+| `accountId`               | string \| null                                                                              | Which card/account (see 3.2)                                                                                                                                                    |
+| `counterparty`            | string \| null                                                                              | Merchant / person / destination — **entered by the user**                                                                                                                       |
+| `rawText`                 | string \| null                                                                              | Verbatim SMS body — never modified, used for re-parsing                                                                                                                         |
+| `rawSender`               | string \| null                                                                              | SMS originating address                                                                                                                                                         |
+| `source`                  | `'sms' \| 'manual' \| 'import'`                                                             |                                                                                                                                                                                 |
+| `status`                  | `'pending' \| 'categorized' \| 'ignored'`                                                   | `pending` = needs review                                                                                                                                                        |
+| `projectId`               | string \| null                                                                              | See 3.3                                                                                                                                                                         |
+| `tagIds`                  | string[]                                                                                    | See 3.4                                                                                                                                                                         |
+| `note`                    | string \| null                                                                              | Free text                                                                                                                                                                       |
+| `splitId`                 | string \| null                                                                              | Link to a Split record (3.5)                                                                                                                                                    |
+| `parseConfidence`         | number                                                                                      | 0–1, from the bank profile that matched                                                                                                                                         |
+| `createdAt` / `updatedAt` | integer                                                                                     |                                                                                                                                                                                 |
 
 **Invariants**
 
@@ -183,9 +184,10 @@ every open share belonging to person X in one operation and records the total.
 
 **Derived quantities** (never stored, always computed):
 
-- `realExpense(transaction)` = user's own share, or the full amount when there is no split
-- `openClaims(person)` = Σ unsettled shares for that person
+- `realExpense(transaction)` = user's own share, or the full amount when there is no split, for `flow: 'expense'` outgoing transactions only
+- `openClaims(person)` = Σ unsettled outgoing shares − Σ unsettled incoming shares for that person
 - `netPosition(person)` = what they owe the user minus what the user owes them
+- `netWorthChange(period)` = income − real living expense − giving + adjustments (investments, debt principal and transfers are asset swaps, not expenses)
 
 ---
 
@@ -308,10 +310,17 @@ as short as possible rather than to pretend it can be skipped.
 
 ### 4.4 Categorization
 
-Manual, always. A captured SMS lands in the inbox as `pending`; the user assigns project, tags,
-note and split by hand from the detail sheet. Project, tag and person pickers are fuzzy search
-over the current list with an inline "add «query»" option, so filing never requires a trip to
-Settings and creating a new label costs one Enter.
+Manual, always. A captured SMS lands in the inbox as `pending`; the user assigns flow (nature of
+the money movement), project, tags, note and split by hand from the detail sheet. Project, tag
+and person pickers are fuzzy search over the current list with an inline "add «query»" option, so
+filing never requires a trip to Settings and creating a new label costs one Enter. Legacy tags
+map to flows on upgrade: وجوهات شرعی/صدقه/صله/هدیه → `giving`, سرمایه‌گذاری → `investment`,
+وام/گوساله → `debt`, incoming split settlements → `debt`, everything else defaults by direction.
+
+**Awareness nudges.** The inbox shows a gentle daily strip (today's living expense, or a prompt
+to record something when the day has no transactions) and the summary nudges with tailored
+comparisons — current month vs the same days of last month, today vs daily average, savings rate,
+pending items. Wording informs instead of shaming; see [`docs/research/nudges.md`](research/nudges.md).
 
 There is no auto-categorization: no rule engine, no keyword matching, no learning loop. Rules were
 built and then removed — for one user with a short inbox, writing and maintaining a rule set is
@@ -332,11 +341,13 @@ need to automate it goes away.
    the parse was.
 4. **Claims.** Grouped by person: open balance per person, the transactions behind it (including
    received deposits as credits), and settle actions (per share or "settle all").
-5. **Summary.** Monthly dashboard with previous/next month navigation: net in/out, real expense
-   (claims excluded), open-claims total, a daily chart (expense/income toggle with selectable
-   days), a six-month expense trend, breakdowns by project and tag with bars, and a monthly
-   report card (transaction count, daily average, largest expenses, pending count). Deep analysis
-   and charts beyond this light overview remain the LLM export's job.
+5. **Summary.** Flow-aware dashboard with two views: a month view (previous/next navigation,
+   net worth change, income, living expense, giving and investment cards, nudge card, daily chart
+   with expense/income toggle, six-month trend, living-expense breakdowns by project and tag,
+   monthly report) and an all-months view (whole imported range, month-by-month bars and table,
+   overall breakdown, largest living expenses, savings rate). Giving is shown separately from
+   living expense, and buying gold/currency/stocks is investment rather than expense. Deep
+   analysis beyond this light dashboard remains the LLM export's job.
 6. **Settings.** Accounts, projects, tags, people, SMS senders, backup/restore.
 
 **UI conventions**
@@ -353,9 +364,10 @@ One button produces a compact, LLM-optimized text block and copies it to the cli
 
 **Requirements**
 
-- User picks a period (this Jalali month, last month, custom range).
+- User picks a period (this Jalali month, last month, all months, custom range).
 - Two formats: **Markdown** (readable, good for chat) and **compact JSON** (good for precise
-  analysis). Same content, same numbers.
+  analysis). Same content, same numbers. Report schema is flow-aware (`taraz.report.v2`):
+  living expense excludes giving, investment, debt and transfers, which are reported separately.
 - The export must be **self-describing**: it states its own units, its date system, and the
   meaning of "real expense" vs "claims", so the model does not have to guess.
 - The export contains: period header and unit declaration; income/expense/net totals; real expense
@@ -368,8 +380,11 @@ One button produces a compact, LLM-optimized text block and copies it to the cli
 
 ### 4.7 Backup & restore
 
-- Export the full database as a single JSON file, settings included.
-- Import with a mode choice: replace everything, or merge by `id`.
+- Export the full database as a single JSON file, settings included (`taraz.backup.v2`, with
+  `flow` on every transaction).
+- Import v2 or legacy v1 backups with a mode choice: replace everything, or merge by `id`. A v1
+  backup is cleaned and migrated on import (OTP/unreadable rows dropped, flows inferred from
+  legacy tags, orphan splits removed).
 - Manual only. Local file. No cloud.
 - Because the device is the only copy, the app should nudge for a backup when a month closes.
 

@@ -2,10 +2,11 @@ import { useState } from "react";
 import { X } from "lucide-react";
 import { useLiveQuery } from "dexie-react-hooks";
 import { createProject, createTag, createTransaction, listProjects, listTags } from "../db/repo.ts";
-import type { Direction } from "../db/types.ts";
+import type { Direction, TxFlow } from "../db/types.ts";
 import { parseTomanInput } from "../lib/money.ts";
 import { toDateTimeLocal } from "../lib/date.ts";
 import { pickColor } from "../lib/colors.ts";
+import { FLOWS, FLOW_META, defaultFlowFor } from "../lib/flow.ts";
 import { FuzzyPicker } from "../components/FuzzyPicker.tsx";
 
 export function ManualEntry({ onDone }: { onDone: () => void }) {
@@ -14,6 +15,7 @@ export function ManualEntry({ onDone }: { onDone: () => void }) {
 
   const [amount, setAmount] = useState("");
   const [direction, setDirection] = useState<Direction>("out");
+  const [flow, setFlow] = useState<TxFlow>("expense");
   const [counterparty, setCounterparty] = useState("");
   const [when, setWhen] = useState(() => toDateTimeLocal(Date.now()));
   const [note, setNote] = useState("");
@@ -47,6 +49,7 @@ export function ManualEntry({ onDone }: { onDone: () => void }) {
     await createTransaction({
       amount: rial,
       direction,
+      flow,
       occurredAt: new Date(when).getTime(),
       counterparty: counterparty.trim() || null,
       note: note.trim() || null,
@@ -67,7 +70,10 @@ export function ManualEntry({ onDone }: { onDone: () => void }) {
           <button
             key={dir}
             type="button"
-            onClick={() => setDirection(dir)}
+            onClick={() => {
+              setDirection(dir);
+              if (flow === "expense" || flow === "income") setFlow(defaultFlowFor(dir));
+            }}
             className={`rounded-lg py-2 text-sm font-bold ${
               direction === dir
                 ? "bg-[var(--color-brand)] text-white"
@@ -77,6 +83,29 @@ export function ManualEntry({ onDone }: { onDone: () => void }) {
             {dir === "out" ? "برداشت" : "واریز"}
           </button>
         ))}
+      </div>
+
+      <div>
+        <span className="text-xs text-neutral-500">ماهیت تراکنش</span>
+        <div className="mt-1.5 flex flex-wrap gap-2">
+          {FLOWS.map((key) => (
+            <button
+              key={key}
+              type="button"
+              onClick={() => setFlow(key)}
+              style={flow === key ? { borderColor: FLOW_META[key].color } : undefined}
+              className={`chip tap ${
+                flow === key
+                  ? "chip-brand border-2 bg-[var(--color-surface)] text-[var(--color-ink)]"
+                  : ""
+              }`}
+            >
+              <span className="size-2 rounded-full" style={{ background: FLOW_META[key].color }} />
+              {FLOW_META[key].label}
+            </button>
+          ))}
+        </div>
+        <p className="text-[11px] text-[var(--color-ink-faint)]">{FLOW_META[flow].hint}</p>
       </div>
 
       <label className="block">

@@ -18,6 +18,7 @@ import { formatToman } from "../lib/money.ts";
 import { formatJalaliDate, formatJalaliTime } from "../lib/date.ts";
 import { realExpense } from "../lib/split.ts";
 import { pickColor } from "../lib/colors.ts";
+import { FLOWS, FLOW_META } from "../lib/flow.ts";
 import { SplitEditor } from "../components/SplitEditor.tsx";
 import { FuzzyPicker } from "../components/FuzzyPicker.tsx";
 
@@ -65,6 +66,8 @@ export function TransactionDetail({ tx, onClose }: { tx: Transaction; onClose: (
       mode: "full-claim",
       shares: [{ personId, amount: tx.amount, settledAt: null, settlementNote: null }],
     });
+    // A deposit assigned to a person is a repayment of a claim, not income.
+    await updateTransaction(tx.id, { flow: "debt" });
   }
 
   async function addPerson(title: string) {
@@ -112,7 +115,7 @@ export function TransactionDetail({ tx, onClose }: { tx: Transaction; onClose: (
             {formatToman(tx.amount, { unit: true })}
           </div>
           <div className="mt-1 text-sm text-neutral-500">
-            {tx.counterparty ?? "بدون عنوان"} · {formatJalaliDate(tx.occurredAt)}{" "}
+            {tx.counterparty ?? tx.note ?? "بدون عنوان"} · {formatJalaliDate(tx.occurredAt)}{" "}
             {formatJalaliTime(tx.occurredAt)}
           </div>
           {split && !isIn && (
@@ -131,6 +134,24 @@ export function TransactionDetail({ tx, onClose }: { tx: Transaction; onClose: (
             </div>
           )}
         </div>
+
+        <Section title="ماهیت تراکنش">
+          <div className="flex flex-wrap gap-2">
+            {FLOWS.map((flow) => (
+              <Chip
+                key={flow}
+                active={tx.flow === flow}
+                color={FLOW_META[flow].color}
+                onClick={() => void updateTransaction(tx.id, { flow })}
+              >
+                {FLOW_META[flow].label}
+              </Chip>
+            ))}
+          </div>
+          <p className="mt-1 text-[11px] text-[var(--color-ink-faint)]">
+            {FLOW_META[tx.flow].hint} · فقط «هزینه» و «بخشش» از خالص ثروت کم می‌شوند.
+          </p>
+        </Section>
 
         <Section title="پروژه">
           <div className="mb-2 flex flex-wrap gap-2">

@@ -47,6 +47,11 @@ const DATE = /(\d{4})[./-](\d{1,2})[./-](\d{1,2})/;
 const COMPACT_STAMP = /\b(\d{2})(\d{2})(\d{2})-(\d{1,2}):(\d{2})\b/;
 const TIME = /(\d{1,2}):(\d{2})/;
 
+/** True when the message is an OTP/security-code message, never a transaction. */
+export function isOtpMessage(body: string): boolean {
+  return OTP.test(normalizeSmsText(body));
+}
+
 /** Persian/Arabic digits → ASCII, character folding, ZWNJ removal. */
 export function normalizeSmsText(input: string): string {
   return toEnglishDigits(input)
@@ -114,7 +119,7 @@ export function parseSms(sms: RawSms): ParsedSms | null {
 
   // An OTP is never a transaction: reject it before any amount or direction
   // pattern gets a chance to latch onto the security message.
-  if (OTP.test(text)) return null;
+  if (isOtpMessage(sms.body)) return null;
 
   // The balance is read first and cut out, so the amount patterns cannot latch
   // onto "موجودی: 115,272,713" when the bank states the amount without a label.

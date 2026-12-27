@@ -125,7 +125,14 @@ export default function App() {
         <ManualEntry onDone={() => setEntryOpen(false)} />
       ) : (
         <div className="relative h-full">
-          {tab === "inbox" && <Inbox pending={pending} onOpen={openDetail} />}
+          {tab === "inbox" && (
+            <Inbox
+              pending={pending}
+              transactions={transactions}
+              onOpen={openDetail}
+              onAdd={() => setEntryOpen(true)}
+            />
+          )}
           {tab === "transactions" && (
             <Transactions transactions={transactions} labels={labels} onOpen={openDetail} />
           )}

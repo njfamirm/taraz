@@ -2,10 +2,21 @@ export type Direction = "in" | "out";
 export type TxSource = "sms" | "manual" | "import";
 export type TxStatus = "pending" | "categorized" | "ignored";
 
+/** What kind of money movement this is. Tags/projects say what it was for. */
+export type TxFlow =
+  | "expense"
+  | "income"
+  | "giving"
+  | "investment"
+  | "debt"
+  | "transfer"
+  | "adjustment";
+
 export interface Transaction {
   id: string;
   amount: number; // integer Rial, always positive
   direction: Direction;
+  flow: TxFlow;
   occurredAt: number;
   balanceAfter: number | null;
   accountId: string | null;

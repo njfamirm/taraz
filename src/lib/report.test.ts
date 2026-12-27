@@ -7,8 +7,10 @@ const FROM = new Date(2025, 4, 1).getTime();
 const TO = FROM + 30 * DAY;
 
 function tx(patch: Partial<Transaction> & Pick<Transaction, "id" | "amount">): Transaction {
+  const direction = patch.direction ?? "out";
   return {
-    direction: "out",
+    direction,
+    flow: direction === "in" ? "income" : "expense",
     occurredAt: FROM + DAY,
     balanceAfter: null,
     accountId: null,
@@ -62,11 +64,38 @@ const transactions = [
 const report = buildReport({ transactions, splits, projects, tags, people, from: FROM, to: TO });
 
 test("totals are in Toman and exclude claims from real expense", () => {
-  expect(report.totals).toEqual({
+  expect(report.totals).toMatchObject({
     income: 500_000,
     expense: 300_000,
     realExpense: 100_000, // the fully claimed 2,000,000 Rial is someone else's
+    giving: 0,
+    investment: 0,
+    debt: 0,
     net: 400_000,
+  });
+});
+
+test("investment and giving are reported separately from living expense", () => {
+  const result = buildReport({
+    ...{ splits, projects, tags, people, from: FROM, to: TO },
+    transactions: [
+      tx({ id: "food", amount: 1_000_000, occurredAt: FROM + DAY }),
+      tx({ id: "gold", amount: 5_000_000, flow: "investment", occurredAt: FROM + DAY }),
+      tx({ id: "khums", amount: 2_000_000, flow: "giving", occurredAt: FROM + DAY }),
+      tx({ id: "salary", amount: 8_000_000, direction: "in", occurredAt: FROM + DAY }),
+    ],
+  });
+  expect(result.totals).toMatchObject({
+    income: 800_000,
+    realExpense: 100_000,
+    giving: 200_000,
+    investment: 500_000,
+    net: 500_000,
+  });
+  expect(result.byProject.find((row) => row.label === "بدون پروژه")?.expense).toBe(100_000);
+  expect(result.byFlow.find((row) => row.flow === "investment")).toMatchObject({
+    amount: 500_000,
+    count: 1,
   });
 });
 
@@ -89,7 +118,7 @@ test("open claims are a running balance, per person", () => {
 
 test("the daily series has one row per active day", () => {
   expect(report.daily).toEqual([
-    { date: "1404/02/12", income: 0, expense: 300_000 },
+    { date: "1404/02/12", income: 0, expense: 100_000 },
     { date: "1404/02/13", income: 500_000, expense: 0 },
   ]);
 });
@@ -98,6 +127,7 @@ test("largest transactions are labelled from the user's own words only", () => {
   expect(report.largest[0]).toMatchObject({
     amount: 500_000,
     direction: "in",
+    flow: "income",
     label: "بدون توضیح",
   });
   expect(report.largest.map((row) => row.label)).toContain("ناهار · خوراک");
@@ -111,5 +141,5 @@ test("neither rendering leaks raw SMS or senders", () => {
     expect(output).not.toContain("+98912");
   }
   expect(markdown).toContain("تومان");
-  expect(JSON.parse(json)).toMatchObject({ schema: "taraz.report.v1", unit: "toman" });
+  expect(JSON.parse(json)).toMatchObject({ schema: "taraz.report.v2", unit: "toman" });
 });

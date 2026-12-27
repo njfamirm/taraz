@@ -1,5 +1,6 @@
 import { db } from "./db.ts";
 import { newId } from "../lib/id.ts";
+import { defaultFlowFor } from "../lib/flow.ts";
 import type {
   Account,
   Person,
@@ -20,6 +21,7 @@ export async function createTransaction(input: NewTransaction): Promise<string> 
     id: input.id ?? newId(),
     amount: input.amount,
     direction: input.direction,
+    flow: input.flow ?? defaultFlowFor(input.direction),
     occurredAt: input.occurredAt,
     balanceAfter: input.balanceAfter ?? null,
     accountId: input.accountId ?? null,
