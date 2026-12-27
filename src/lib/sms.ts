@@ -45,8 +45,8 @@ const OTP =
 const DATE = /(\d{4})[./-](\d{1,2})[./-](\d{1,2})/;
 /** Keshavarzi's stamp: `050609-12:44` — a two-digit Jalali year, then the clock. */
 const COMPACT_STAMP = /\b(\d{2})(\d{2})(\d{2})-(\d{1,2}):(\d{2})\b/;
-/** Slash-separated two-digit Jalali stamp: `05/10/05-14:51`. */
-const SLASH_STAMP = /\b(\d{2})\/(\d{1,2})\/(\d{1,2})-(\d{1,2}):(\d{2})\b/;
+/** Slash-separated two-digit Jalali stamp: `05/10/05-14:51` or date-only `05/04/31`. */
+const SLASH_STAMP = /\b(\d{2})\/(\d{1,2})\/(\d{1,2})(?:-(\d{1,2}):(\d{2}))?\b/;
 /** A signed amount standing alone on its line (`-450,000,000`). */
 const SIGNED_LINE = /(?:^|\n)\s*([-+\u2212])([\d,\u066c]{3,})\s*(?:\n|$)/;
 const TIME = /(\d{1,2}):(\d{2})/;
@@ -108,8 +108,9 @@ function detectOccurredAt(text: string, fallback: number): { ts: number; exact: 
 
   const slash = SLASH_STAMP.exec(text);
   if (slash) {
-    const stamp = `14${slash[1]}/${slash[2]}/${slash[3]} ${slash[4]}:${slash[5]}`;
-    const parsed = parseJalali(stamp, "yyyy/M/d H:mm", new Date(fallback));
+    const withTime = Boolean(slash[4]);
+    const stamp = `14${slash[1]}/${slash[2]}/${slash[3]}${withTime ? ` ${slash[4]}:${slash[5]}` : ""}`;
+    const parsed = parseJalali(stamp, withTime ? "yyyy/M/d H:mm" : "yyyy/M/d", new Date(fallback));
     if (!Number.isNaN(parsed.getTime())) return { ts: parsed.getTime(), exact: true };
   }
 

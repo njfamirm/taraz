@@ -113,10 +113,9 @@ test("never parses an OTP as a transaction even when it mentions money", () => {
   expect(parseSms(sms("رمز یکبار مصرف: 9988\nپرداخت 500,000 ریال"))).toBeNull();
 });
 
-// ── Keshavarzi (bki) ───────────────────────────────────────────────────────
-// Real message. No spaces after the labels, and a compact `yyMMdd-HH:mm` stamp.
-// Nothing in it names the bank, so it parses on the shared patterns — which is a
-// fine outcome, not a failure.
+// ── Keshavarzi (bki.ir) ────────────────────────────────────────────────────
+// Real message. No spaces after the labels, a compact `yyMMdd-HH:mm` stamp,
+// and the `bki. ir` footer identifying Bank Keshavarzi.
 
 test("keshavarzi: unspaced labels and a compact stamp", () => {
   expect(parseSms(sms("برداشت500,000\nمانده3,009,474\n050609-12:44\nکارت1148*\nbki. ir"))).toEqual({
@@ -125,7 +124,7 @@ test("keshavarzi: unspaced labels and a compact stamp", () => {
     balanceAfter: 3_009_474,
     cardLast4: "1148",
     occurredAt: new Date(2026, 7, 31, 12, 44).getTime(), // 1405/06/09
-    bankKey: "generic",
+    bankKey: "keshavarzi",
     confidence: 0.9,
   });
 });
@@ -139,22 +138,34 @@ test("keshavarzi: another real message with a large amount", () => {
     balanceAfter: 4_536_624,
     cardLast4: "1148",
     occurredAt: new Date(2026, 11, 23, 16, 21).getTime(), // 1405/10/02
-    bankKey: "generic",
+    bankKey: "keshavarzi",
     confidence: 0.9,
   });
 });
 
-// ── Slash-stamp bank ───────────────────────────────────────────────────────
-// Real message: two-digit Jalali date with slashes, unspaced labels.
+// ── Bank Mellat ────────────────────────────────────────────────────────────
+// Real message: glued labels and a two-digit slash stamp.
 
-test("slash-stamp bank: parses the two-digit date and balance", () => {
+test("mellat: parses the two-digit date and balance", () => {
   expect(parseSms(sms("حساب110140045\nبرداشت3,200,000\nمانده3,660,284\n05/10/05-14:51"))).toEqual({
     amount: 3_200_000,
     direction: "out",
     balanceAfter: 3_660_284,
     cardLast4: null,
     occurredAt: new Date(2026, 11, 26, 14, 51).getTime(), // 1405/10/05
-    bankKey: "generic",
+    bankKey: "mellat",
+    confidence: 0.9,
+  });
+});
+
+test("mellat: a deposit with a date-only two-digit stamp", () => {
+  expect(
+    parseSms(sms("ملت\n\nواریز سود کوتاه مدت\n\nحساب6620318\n\nمبلغ3,215,870\n\n05/04/31")),
+  ).toMatchObject({
+    amount: 3_215_870,
+    direction: "in",
+    balanceAfter: null,
+    bankKey: "mellat",
     confidence: 0.9,
   });
 });

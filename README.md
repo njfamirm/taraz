@@ -90,9 +90,10 @@ and in which direction; that is all the parser takes from it. Categorization is 
 
 **Adding a bank** is adding a profile to [`src/lib/banks.ts`](src/lib/banks.ts) — the words that
 bank uses for money leaving and arriving, and any pattern of its own — plus its real messages to
-the parser fixtures. The parser itself does not change. Blu and Post Bank have profiles today;
-Keshavarzi and anything else conventional parses on the shared patterns alone, which is a fine
-outcome rather than a failure.
+the parser fixtures. The parser itself does not change. Blu, Post Bank, Bank Mellat, Melal
+(Paya) and Keshavarzi are recognised today, while anything else conventional parses on the shared
+patterns alone — which is a fine outcome rather than a failure. Identification notes:
+[`docs/research/bank-patterns.md`](docs/research/bank-patterns.md).
 
 **There is no regex editor in the app, and there will not be one.** A person banks with a handful
 of institutions whose formats change once in a blue moon. Writing a regex on a phone keyboard, in

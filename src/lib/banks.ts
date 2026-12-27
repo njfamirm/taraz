@@ -21,6 +21,11 @@ export interface BankProfile {
   amount: RegExp[];
   /** Balance patterns, tried in order. Group 1 = digits. */
   balance: RegExp[];
+  /**
+   * Text-shape markers that identify the bank when the message body carries no
+   * bank name (every pattern must match). Used for display, never as a filter.
+   */
+  detect?: RegExp[];
 }
 
 /** Wording common enough that no bank has to repeat it. */
@@ -43,16 +48,44 @@ export const GENERIC: BankProfile = {
 };
 
 /**
- * Bank Mellal / Paya messages have no direction verb — only a signed amount
- * line ("-450,000,000") and the short "م:" balance label.
+ * Bank Mellat glues labels to figures and uses a two-digit slash stamp:
+ * `حساب… / برداشت… / مانده… / 05/06/14-09:41`.
+ */
+const MELLAT: BankProfile = {
+  key: "mellat",
+  title: "بانک ملت",
+  out: [],
+  in: [],
+  amount: [],
+  balance: [],
+  detect: [/^\s*حساب\s*\d+\s*$/m, /^\s*(?:برداشت|واریز|مبلغ)\d/m],
+};
+
+/**
+ * Mellal (Paya) messages have no direction verb — only a signed amount line
+ * ("-450,000,000") and the short "م:" balance label.
  */
 const MELLAL: BankProfile = {
   key: "mellal",
-  title: "ملل",
+  title: "مؤسسه اعتباری ملل",
   out: [],
   in: [],
   amount: [],
   balance: [/(?:^|\n)[ \t]*م\s*:\s*([\d,٬]{3,})/],
+  detect: [/^\s*ملل\s*$/m],
+};
+
+/**
+ * Bank Keshavarzi signs its messages with the `bki.ir` footer.
+ */
+const KESHAVARZI: BankProfile = {
+  key: "keshavarzi",
+  title: "بانک کشاورزی",
+  out: [],
+  in: [],
+  amount: [],
+  balance: [],
+  detect: [/\bbki\s*\.?\s*ir\b/i],
 };
 
 const BLU: BankProfile = {
@@ -81,7 +114,7 @@ const POST: BankProfile = {
   balance: [],
 };
 
-export const BANKS: BankProfile[] = [BLU, MELLAL, POST];
+export const BANKS: BankProfile[] = [BLU, MELLAT, MELLAL, POST, KESHAVARZI];
 
 /**
  * Everything the parser knows, bank wording first so a bank can shadow a generic
@@ -107,7 +140,8 @@ export function bankKeyOf(text: string): string {
       profile.out.some((word) => text.includes(word)) ||
       profile.in.some((word) => text.includes(word)) ||
       profile.amount.some((pattern) => pattern.test(text)) ||
-      profile.balance.some((pattern) => pattern.test(text)),
+      profile.balance.some((pattern) => pattern.test(text)) ||
+      Boolean(profile.detect?.length && profile.detect.every((pattern) => pattern.test(text))),
   );
   return bank?.key ?? "generic";
 }
