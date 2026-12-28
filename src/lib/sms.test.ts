@@ -113,14 +113,15 @@ test("never parses an OTP as a transaction even when it mentions money", () => {
   expect(parseSms(sms("رمز یکبار مصرف: 9988\nپرداخت 500,000 ریال"))).toBeNull();
 });
 
-// ── Keshavarzi (bki.ir) ────────────────────────────────────────────────────
-// Real message. No spaces after the labels, a compact `yyMMdd-HH:mm` stamp,
-// and the `bki. ir` footer identifying Bank Keshavarzi.
+// ── Keshavarzi (bki.ir / بانک کشاورزی) ─────────────────────────────────────
+// Real messages. No spaces after the labels, a compact `yyMMdd-HH:mm` stamp,
+// and either the `bki. ir` footer or the bank name identifying Keshavarzi.
 
 test("keshavarzi: unspaced labels and a compact stamp", () => {
   expect(parseSms(sms("برداشت500,000\nمانده3,009,474\n050609-12:44\nکارت1148*\nbki. ir"))).toEqual({
     amount: 500_000,
     direction: "out",
+    flow: "expense",
     balanceAfter: 3_009_474,
     cardLast4: "1148",
     occurredAt: new Date(2026, 7, 31, 12, 44).getTime(), // 1405/06/09
@@ -135,11 +136,62 @@ test("keshavarzi: another real message with a large amount", () => {
   ).toEqual({
     amount: 46_164_200,
     direction: "out",
+    flow: "expense",
     balanceAfter: 4_536_624,
     cardLast4: "1148",
     occurredAt: new Date(2026, 11, 23, 16, 21).getTime(), // 1405/10/02
     bankKey: "keshavarzi",
     confidence: 0.9,
+  });
+});
+
+test("keshavarzi: outgoing transfer reads the real amount, not the masked card or رمز", () => {
+  expect(parseSms(sms("بانک کشاورزی انتقال به 627760*3029 مبلغ 82,000,000 رمز 9918201"))).toEqual({
+    amount: 82_000_000,
+    direction: "out",
+    flow: "transfer",
+    balanceAfter: null,
+    cardLast4: "3029",
+    occurredAt: RECEIVED_AT,
+    bankKey: "keshavarzi",
+    confidence: 0.7,
+  });
+});
+
+test("keshavarzi: Persian digits, commas and Toman work for the same transfer", () => {
+  expect(
+    parseSms(sms("بانک کشاورزی\nانتقال به ۶۲۷۷۶۰*۳۰۲۹\nمبلغ ۸۲,۰۰۰,۰۰۰ تومان\nرمز ۹۹۱۸۲۰۱")),
+  ).toMatchObject({
+    amount: 820_000_000, // 82,000,000 Toman stored as Rial
+    direction: "out",
+    flow: "transfer",
+    cardLast4: "3029",
+    bankKey: "keshavarzi",
+  });
+});
+
+test("a card mask, رمز, or reference number is never the transaction amount", () => {
+  expect(
+    parseSms(sms("بانک کشاورزی انتقال به کارت 3029*627760 کد پیگیری 9918201 مبلغ 82,000,000 ریال")),
+  ).toMatchObject({ amount: 82_000_000, direction: "out", flow: "transfer", cardLast4: "3029" });
+  expect(parseSms(sms("بانک کشاورزی انتقال به 627760*3029 رمز 9918201"))).toBeNull();
+  expect(parseSms(sms("بانک کشاورزی انتقال به 3029*627760 رمز 9918201"))).toBeNull();
+});
+
+test("انتقال به a destination is outgoing; انتقال به حساب شما is incoming", () => {
+  expect(parseSms(sms("انتقال به 627760*3029 مبلغ 5,000,000 ریال"))).toMatchObject({
+    amount: 5_000_000,
+    direction: "out",
+    flow: "transfer",
+  });
+  expect(parseSms(sms("انتقال از علی به حساب شما مبلغ 5,000,000 ریال"))).toMatchObject({
+    amount: 5_000_000,
+    direction: "in",
+    flow: "transfer",
+  });
+  expect(parseSms(sms("انتقال از حساب شما مبلغ 5,000,000 ریال"))).toMatchObject({
+    direction: "out",
+    flow: "transfer",
   });
 });
 
@@ -150,6 +202,7 @@ test("mellat: parses the two-digit date and balance", () => {
   expect(parseSms(sms("حساب110140045\nبرداشت3,200,000\nمانده3,660,284\n05/10/05-14:51"))).toEqual({
     amount: 3_200_000,
     direction: "out",
+    flow: "expense",
     balanceAfter: 3_660_284,
     cardLast4: null,
     occurredAt: new Date(2026, 11, 26, 14, 51).getTime(), // 1405/10/05
@@ -180,6 +233,7 @@ test("mellal: signed amount and short balance label", () => {
   ).toEqual({
     amount: 450_000_000,
     direction: "out",
+    flow: "expense",
     balanceAfter: 556_217_052,
     cardLast4: null,
     occurredAt: new Date(2026, 11, 27, 10, 35).getTime(), // 1405/10/06

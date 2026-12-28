@@ -46,6 +46,7 @@ export async function ingestOne(sms: RawSms): Promise<Ingested> {
   const transactionId = await createTransaction({
     amount: parsed.amount,
     direction: parsed.direction,
+    flow: parsed.flow,
     occurredAt,
     balanceAfter: parsed.balanceAfter,
     rawText: sms.body,

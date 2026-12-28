@@ -18,3 +18,8 @@ Parser notes:
   conventional message.
 - Direction can come from a standalone signed amount (`-` out / `+` in) when no direction verb
   exists.
+- «انتقال به <card>» is outgoing from the sender's account; explicit incoming wording such as
+  «به حساب شما» wins as the longer, more specific phrase. Transfers default to flow `transfer`
+  instead of counting as living expense.
+- Before amount matching, masked cards (`627760*3029`), card tails, and `رمز`/reference numbers are
+  masked out, and an explicit «مبلغ …» label takes priority over earlier transfer/card words.

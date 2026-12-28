@@ -1,5 +1,6 @@
 import { expect, test } from "vite-plus/test";
 import type { Project, Split, Tag, Transaction } from "../db/types.ts";
+import { parseSms } from "./sms.ts";
 import {
   buildMonthlyReport,
   buildOverviewReport,
@@ -168,5 +169,30 @@ test("today summary only counts today's living expense", () => {
     now: NOW,
   });
   expect(today.expense).toBe(300_000);
+  expect(today.count).toBe(1);
+});
+
+test("an outgoing SMS transfer does not inflate today's living expense", () => {
+  const parsed = parseSms({
+    id: "sms",
+    sender: "1000",
+    body: "بانک کشاورزی انتقال به 627760*3029 مبلغ 82,000,000 رمز 9918201",
+    receivedAt: NOW,
+  });
+  expect(parsed).toMatchObject({ amount: 82_000_000, direction: "out", flow: "transfer" });
+  const today = buildTodaySummary({
+    transactions: [
+      tx({
+        id: "transfer",
+        amount: parsed!.amount,
+        direction: parsed!.direction,
+        flow: parsed!.flow,
+        occurredAt: NOW,
+      }),
+    ],
+    splits: [],
+    now: NOW,
+  });
+  expect(today.expense).toBe(0);
   expect(today.count).toBe(1);
 });

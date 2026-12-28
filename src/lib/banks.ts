@@ -17,6 +17,8 @@ export interface BankProfile {
   out: string[];
   /** Words that mean money arrived. */
   in: string[];
+  /** Words that identify an account-to-account transfer, not spending. */
+  transfer?: string[];
   /** Amount patterns, tried in order. Group 1 = digits, group 2 = unit when present. */
   amount: RegExp[];
   /** Balance patterns, tried in order. Group 1 = digits. */
@@ -32,13 +34,19 @@ export interface BankProfile {
 export const GENERIC: BankProfile = {
   key: "generic",
   title: "عمومی",
-  out: ["برداشت", "خرید", "پرداخت", "بدهکار", "کاهش", "کسر", "انتقال از"],
-  in: ["واریز", "بستانکار", "افزایش", "دریافت", "انتقال به"],
+  // "انتقال به" is the sender's own transfer to a destination card/account —
+  // outgoing from this account unless the message explicitly says it landed in
+  // "به حساب شما" / "به کارت شما" (handled as a longer incoming phrase).
+  out: ["برداشت", "خرید", "پرداخت", "بدهکار", "کاهش", "کسر", "انتقال از", "انتقال به"],
+  in: ["واریز", "بستانکار", "افزایش", "دریافت", "به حساب شما", "به کارت شما"],
+  transfer: ["انتقال"],
   amount: [
     // "60,000,000 ریال از حساب شما پرید"
     /([\d,٬]{3,})\s*(ریال|تومان|تومن)/,
+    // "مبلغ 82,000,000": explicit amount label wins over earlier transfer/card words.
+    /مبلغ\D{0,12}?([\d,٬]{3,})(?:\s*(ریال|تومان|تومن))?/,
     // "برداشت: ۲۵۰,۰۰۰"
-    /(?:مبلغ|برداشت|واریز|خرید|پرداخت|انتقال|بدهکار|بستانکار)\D{0,12}?([\d,٬]{3,})/,
+    /(?:برداشت|واریز|خرید|پرداخت|انتقال|بدهکار|بستانکار)\D{0,12}?([\d,٬]{3,})/,
   ],
   balance: [
     /(?:مانده|موجودی)\D{0,12}?([\d,٬]{3,})/,
@@ -85,7 +93,7 @@ const KESHAVARZI: BankProfile = {
   in: [],
   amount: [],
   balance: [],
-  detect: [/\bbki\s*\.?\s*ir\b/i],
+  detect: [/بانک\s*کشاورزی|\bbki\s*\.?\s*ir\b/i],
 };
 
 const BLU: BankProfile = {
@@ -125,6 +133,7 @@ export const ALL: BankProfile = {
   title: "همه",
   out: [...BANKS.flatMap((bank) => bank.out), ...GENERIC.out],
   in: [...BANKS.flatMap((bank) => bank.in), ...GENERIC.in],
+  transfer: [...BANKS.flatMap((bank) => bank.transfer ?? []), ...(GENERIC.transfer ?? [])],
   amount: [...BANKS.flatMap((bank) => bank.amount), ...GENERIC.amount],
   balance: [...BANKS.flatMap((bank) => bank.balance), ...GENERIC.balance],
 };
