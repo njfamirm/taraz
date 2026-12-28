@@ -73,7 +73,10 @@ export function FuzzyPicker({
     setQuery("");
     setOpen(!closeOnPick);
     setActive(0);
-    if (!closeOnPick) inputRef.current?.focus();
+    // Close cleanly: blur so mobile keyboards dismiss and the next tap on the
+    // input fires focus again (otherwise a focused, closed picker cannot reopen).
+    if (closeOnPick) inputRef.current?.blur();
+    else inputRef.current?.focus();
   }
 
   async function chooseCreate() {
@@ -84,6 +87,7 @@ export function FuzzyPicker({
       setQuery("");
       setOpen(false);
       setActive(0);
+      inputRef.current?.blur();
     } finally {
       setCreating(false);
     }
