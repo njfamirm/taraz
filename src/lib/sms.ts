@@ -12,8 +12,9 @@
  */
 
 import { parse as parseJalali } from "date-fns-jalali";
-import type { Direction } from "../db/types.ts";
+import type { Direction, TxFlow } from "../db/types.ts";
 import { toEnglishDigits } from "./money.ts";
+import { defaultFlowFor } from "./flow.ts";
 import { ALL, bankKeyOf } from "./banks.ts";
 
 export interface RawSms {
@@ -26,6 +27,8 @@ export interface RawSms {
 export interface ParsedSms {
   amount: number; // integer Rial
   direction: Direction;
+  /** Default nature; transfers are explicit in the bank's wording. */
+  flow: TxFlow;
   occurredAt: number;
   balanceAfter: number | null;
   cardLast4: string | null;
@@ -34,7 +37,19 @@ export interface ParsedSms {
   confidence: number;
 }
 
-const CARD = /(?:کارت|حساب)\D{0,10}?(\d{4})\b|\*(\d{4})\b|(\d{4})\*/;
+const CARD = /(?:کارت|حساب)\D{0,10}?(\d{4})\b|\*(\d{4})\b|(?<!\d)(\d{4})\*/;
+/**
+ * Mask non-amount numbers before matching an amount: masked cards such as
+ * `627760*3029`, card tails, and `رمز`/reference codes. They must never become
+ * the transaction's amount when a real amount label is present or missing.
+ */
+function maskAmountNoise(text: string): string {
+  return text
+    .replace(/\b\d{4,6}\*\d{4,6}\b/g, " ")
+    .replace(/\b\d{4}\*/g, " ")
+    .replace(/\*\d{4}\b/g, " ")
+    .replace(/(?:رمز|کد\s*پیگیری|شماره\s*پیگیری|پیگیری|ref)\s*[:=]?\s*\d+/gi, " ");
+}
 /**
  * One-time-password and security-code messages are never transactions, even
  * when the wording happens to mention a purchase or an amount. Bank senders
@@ -87,14 +102,19 @@ function firstMatch(patterns: RegExp[], text: string): RegExpExecArray | null {
 }
 
 function detectDirection(text: string): Direction | null {
-  const out = ALL.out.filter((word) => text.includes(word)).map((word) => text.indexOf(word));
-  const inn = ALL.in.filter((word) => text.includes(word)).map((word) => text.indexOf(word));
-  const firstOut = out.length > 0 ? Math.min(...out) : -1;
-  const firstIn = inn.length > 0 ? Math.min(...inn) : -1;
-  if (firstOut >= 0 && firstIn >= 0) return firstOut < firstIn ? "out" : "in";
-  if (firstOut >= 0) return "out";
-  if (firstIn >= 0) return "in";
-  return null;
+  const hits = [
+    ...ALL.out
+      .filter((word) => text.includes(word))
+      .map((word) => ({ direction: "out" as const, at: text.indexOf(word), length: word.length })),
+    ...ALL.in
+      .filter((word) => text.includes(word))
+      .map((word) => ({ direction: "in" as const, at: text.indexOf(word), length: word.length })),
+  ];
+  if (hits.length === 0) return null;
+  // The longer phrase is the more specific one: «به حساب شما» (in) wins over
+  // the «انتقال به» (out) it contains inside the phrase «انتقال به حساب شما».
+  hits.sort((a, b) => b.length - a.length || a.at - b.at);
+  return hits[0]!.direction;
 }
 
 function detectOccurredAt(text: string, fallback: number): { ts: number; exact: boolean } {
@@ -138,27 +158,32 @@ export function parseSms(sms: RawSms): ParsedSms | null {
   const balanceMatch = firstMatch(ALL.balance, text);
   const rawBalance = balanceMatch?.[1] ? digits(balanceMatch[1]) : null;
   const withoutBalance = balanceMatch ? text.replace(balanceMatch[0], " ") : text;
+  const amountText = maskAmountNoise(withoutBalance);
 
-  const amountMatch = firstMatch(ALL.amount, withoutBalance);
+  const amountMatch = firstMatch(ALL.amount, amountText);
   const rawAmount = amountMatch?.[1] ? digits(amountMatch[1]) : null;
   if (rawAmount === null || rawAmount <= 0) return null;
 
   let direction = detectDirection(text);
   if (direction === null) {
     // Some banks only state direction through the sign of a standalone amount.
-    const signed = SIGNED_LINE.exec(text);
+    const signed = SIGNED_LINE.exec(amountText);
     if (signed) direction = signed[1] === "+" ? "in" : "out";
   }
   if (direction === null) return null;
 
-  const unit = multiplier(amountMatch?.[2], text);
+  const unit = multiplier(amountMatch?.[2], amountText);
   const balanceUnit = multiplier(balanceMatch?.[2], text);
   const card = CARD.exec(text);
   const { ts, exact } = detectOccurredAt(text, sms.receivedAt);
+  const flow: TxFlow = ALL.transfer?.some((word) => text.includes(word))
+    ? "transfer"
+    : defaultFlowFor(direction);
 
   return {
     amount: rawAmount * unit,
     direction,
+    flow,
     occurredAt: ts,
     balanceAfter: rawBalance === null ? null : rawBalance * balanceUnit,
     cardLast4: card ? (card[1] ?? card[2] ?? card[3] ?? null) : null,

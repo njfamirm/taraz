@@ -181,7 +181,6 @@ export function SplitEditor({
         selectedIds={rows.map((row) => row.personId ?? ME)}
         onPick={(item) => addParticipant(item.id === ME ? null : item.id)}
         onCreate={createAndAdd}
-        closeOnPick={false}
         placeholder="جست‌وجو یا افزودن شخص…"
         createLabel={(query) => `افزودن شخص «${query}»`}
       />
